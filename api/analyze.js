@@ -42,15 +42,19 @@ Return ONLY valid JSON matching:
 }`;
 
 const GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-  'gemini-1.5-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.6-flash',
+  'gemini-3.7-flash',
+  'gemini-3.8-flash',
+  'gemini-flash-latest',
 ];
 
-async function discoverFlashModel(apiKey) {
+async function discoverFlashModel(apiKey, tried = []) {
   const listRes = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`
+    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(
+      apiKey.trim()
+    )}`
   );
   if (!listRes.ok) return null;
   const listData = await listRes.json();
@@ -58,13 +62,12 @@ async function discoverFlashModel(apiKey) {
     (m) =>
       Array.isArray(m.supportedGenerationMethods) &&
       m.supportedGenerationMethods.includes('generateContent') &&
-      !/tts|audio|image|embedding|robotics|computer-use|live/i.test(m.name)
+      !/tts|audio|image|embedding|robotics|computer-use|live/i.test(m.name) &&
+      !tried.includes(m.name.replace(/^models\//, ''))
   );
   const preferred =
-    candidates.find((m) => /gemini-2\.5-flash(?!.*preview-tts)/i.test(m.name)) ||
-    candidates.find((m) => /gemini-2\.0-flash/i.test(m.name)) ||
+    candidates.find((m) => /gemini-3\..*flash/i.test(m.name)) ||
     candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
-    candidates.find((m) => /gemini.*pro/i.test(m.name)) ||
     candidates.find((m) => /gemini/i.test(m.name)) ||
     candidates[0];
   return preferred ? preferred.name.replace(/^models\//, '') : null;
@@ -132,11 +135,11 @@ export default async function handler(req, res) {
         lastMsg = errBody.slice(0, 200) || lastMsg;
       }
 
-      if (response.status !== 404) break;
+      if (response.status !== 404 && response.status !== 503 && response.status !== 429) break;
 
       if (i === modelsToTry.length - 1 && !triedDiscovery) {
         triedDiscovery = true;
-        const discovered = await discoverFlashModel(apiKey);
+        const discovered = await discoverFlashModel(apiKey, modelsToTry);
         if (discovered && !modelsToTry.includes(discovered)) {
           modelsToTry.push(discovered);
         }

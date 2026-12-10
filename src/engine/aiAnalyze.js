@@ -110,10 +110,12 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
     let aiData;
     if (apiKey && apiKey.trim()) {
       const models = [
-        'gemini-2.5-flash',
-        'gemini-2.0-flash',
-        'gemini-2.0-flash-lite',
-        'gemini-1.5-flash-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-3.6-flash',
+        'gemini-3.7-flash',
+        'gemini-3.8-flash',
+        'gemini-flash-latest',
       ];
       let lastStatus = 502;
       let lastMsg = 'Check your API key.';
@@ -151,12 +153,12 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
         } catch {
           if (errText) lastMsg = errText.slice(0, 160);
         }
-        if (res.status !== 404) break;
+        if (res.status !== 404 && res.status !== 503 && res.status !== 429) break;
 
         if (i === models.length - 1 && !triedDiscovery) {
           triedDiscovery = true;
           const listRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+            `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(
               apiKey.trim()
             )}`,
             { signal: controller.signal }
@@ -167,13 +169,12 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
               (m) =>
                 Array.isArray(m.supportedGenerationMethods) &&
                 m.supportedGenerationMethods.includes('generateContent') &&
-                !/tts|audio|image|embedding|robotics|computer-use|live/i.test(m.name)
+                !/tts|audio|image|embedding|robotics|computer-use|live/i.test(m.name) &&
+                !models.includes(m.name.replace(/^models\//, ''))
             );
             const preferred =
-              candidates.find((m) => /gemini-2\.5-flash(?!.*preview-tts)/i.test(m.name)) ||
-              candidates.find((m) => /gemini-2\.0-flash/i.test(m.name)) ||
+              candidates.find((m) => /gemini-3\..*flash/i.test(m.name)) ||
               candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
-              candidates.find((m) => /gemini.*pro/i.test(m.name)) ||
               candidates.find((m) => /gemini/i.test(m.name)) ||
               candidates[0];
             const discovered = preferred ? preferred.name.replace(/^models\//, '') : null;
