@@ -166,10 +166,14 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
             const candidates = (listData?.models || []).filter(
               (m) =>
                 Array.isArray(m.supportedGenerationMethods) &&
-                m.supportedGenerationMethods.includes('generateContent')
+                m.supportedGenerationMethods.includes('generateContent') &&
+                !/tts|audio|image|embedding|robotics|computer-use|live/i.test(m.name)
             );
             const preferred =
+              candidates.find((m) => /gemini-2\.5-flash(?!.*preview-tts)/i.test(m.name)) ||
+              candidates.find((m) => /gemini-2\.0-flash/i.test(m.name)) ||
               candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
+              candidates.find((m) => /gemini.*pro/i.test(m.name)) ||
               candidates.find((m) => /gemini/i.test(m.name)) ||
               candidates[0];
             const discovered = preferred ? preferred.name.replace(/^models\//, '') : null;
