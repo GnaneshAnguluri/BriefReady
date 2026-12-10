@@ -1,7 +1,7 @@
 import { QUESTIONS, FOLLOWUP_QUESTIONS, getOptionLabel } from '../data/questions.js';
 import { SLOT_MAP } from '../data/slots.js';
 import { detectSlot } from './analyze.js';
-import { cleanEmailText } from './text.js';
+import { cleanEmailText, quoteExists } from './text.js';
 
 export function waUrl(to, text) {
   const cleanTo = String(to || '').replace(/[^\d]/g, '');
@@ -244,6 +244,35 @@ export function mergeReplyIntoBrief(briefItems, replyText, { allowNatural = fals
     isFallback,
     error,
   };
+}
+
+/**
+ * Merges verified AI-extracted slots from a natural client reply into briefItems.
+ */
+export function mergeAIExtractedReply(briefItems, replyText, aiAnalysis) {
+  let matchedCount = 0;
+  const updatedItems = briefItems.map((item) => {
+    if (item.status === 'confirmed') return item;
+    const hit = aiAnalysis?.states?.[item.id];
+    if (hit && hit.status === 'confirmed' && hit.quote && quoteExists(replyText, hit.quote)) {
+      matchedCount++;
+      const val = hit.value || hit.quote;
+      return {
+        ...item,
+        value: val,
+        originalValue: val,
+        status: 'confirmed',
+        bucket: 'confirmed',
+        originalStatus: 'confirmed',
+        source: 'client',
+        quote: `Client replied: "${hit.quote}"`,
+        quotes: [],
+        earlierQuote: item.quote || null,
+      };
+    }
+    return item;
+  });
+  return { items: updatedItems, matchedCount };
 }
 
 /**

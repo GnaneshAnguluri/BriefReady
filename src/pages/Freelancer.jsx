@@ -5,8 +5,8 @@ import { clarity, trafficLight } from '../engine/score.js';
 import { pickQuestions, buildQuestionList } from '../engine/questions.js';
 import { makeLink } from '../engine/link.js';
 import { stillSupported, quoteExists } from '../engine/text.js';
-import { mergeReplyIntoBrief, buildDeliverables, waUrl } from '../engine/reply.js';
-import { formatBrief, formatQuestionsMessage } from '../engine/format.js';
+import { mergeReplyIntoBrief, mergeAIExtractedReply, parseReply, buildDeliverables, waUrl } from '../engine/reply.js';
+import { formatBrief, formatQuestionsMessage, formatClientScope } from '../engine/format.js';
 import { findRisks } from '../engine/risks.js';
 import { UNCLEAR_HINTS, MISSING_HINTS, VERDICT } from '../data/hints.js';
 import { copyText } from '../utils/clipboard.js';
@@ -295,7 +295,12 @@ export default function Freelancer() {
   const [analysis, setAnalysis] = useState(() => {
     const base = analyzeMessage(startText);
     if (saved?.projectType) {
-      return { ...base, projectType: saved.projectType, mode: saved.analysisMode || 'rules' };
+      return {
+        ...base,
+        projectType: saved.projectType,
+        customQuestions: saved.customQuestions || [],
+        mode: saved.analysisMode || 'rules',
+      };
     }
     return base;
   });
@@ -305,6 +310,7 @@ export default function Freelancer() {
   const [engineMode, setEngineMode] = useState(saved?.engineMode ?? 'ai');
   const [rightTab, setRightTab] = useState('all');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isMergingReply, setIsMergingReply] = useState(false);
   const [aiNotice, setAiNotice] = useState(null);
   const [showKeyBox, setShowKeyBox] = useState(false);
   const [localApiKey, setLocalApiKey] = useState(() =>
@@ -351,6 +357,7 @@ export default function Freelancer() {
           rawInput,
           originalText: analysis.originalText,
           projectType: analysis.projectType,
+          customQuestions: analysis.customQuestions || [],
           analysisMode: analysis.mode || 'rules',
           engineMode,
           items,
@@ -384,7 +391,14 @@ export default function Freelancer() {
     () => pickQuestions(analysis.activeSlots, statesMap, 10),
     [analysis.activeSlots, statesMap]
   );
-  const questions = useMemo(() => buildQuestionList(picked, 'en', questionEdits), [picked, questionEdits]);
+  const questions = useMemo(() => {
+    const baseQs = buildQuestionList(picked, 'en', questionEdits);
+    const aiQs = (analysis.customQuestions || []).map((q) => ({
+      ...q,
+      text: questionEdits[q.id] ?? q.defaultText,
+    }));
+    return [...baseQs, ...aiQs];
+  }, [picked, questionEdits, analysis.customQuestions]);
 
   const deliverables = useMemo(
     () => buildDeliverables(items, followUpDetails, extraRequests),
@@ -505,26 +519,58 @@ export default function Freelancer() {
     notify('Confirmed: the words were found in the client’s message');
   }
 
-  function mergeReply() {
+  async function mergeReply() {
+    const parsedCheck = parseReply(replyInput);
+    if (parsedCheck.parsed || parsedCheck.extraLines.length > 0) {
+      const res = mergeReplyIntoBrief(items, replyInput);
+      const before = items.filter((it) => it.status === 'confirmed').length;
+      const after = res.items.filter((it) => it.status === 'confirmed').length;
+      setItems(res.items);
+      setFollowUpDetails(res.followUpDetails);
+      setExtraRequests(res.extraRequests);
+      setReplyNotice({
+        type: res.isFallback ? 'warn' : 'ok',
+        text: res.isFallback
+          ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
+          : `Reply merged: ${after - before} item(s) moved to Confirmed${
+              res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
+            }.`,
+      });
+      return;
+    }
+
+    if (engineMode === 'ai' && replyInput.trim()) {
+      setIsMergingReply(true);
+      try {
+        const aiReplyRes = await analyzeWithAI(replyInput, { apiKey: localApiKey });
+        const { items: nextItems, matchedCount } = mergeAIExtractedReply(items, replyInput, aiReplyRes);
+        if (matchedCount > 0) {
+          setItems(nextItems);
+          setReplyNotice({
+            type: 'ok',
+            text: `Smart AI extracted ${matchedCount} confirmed answer(s) from the client's reply (quote-verified).`,
+          });
+          setIsMergingReply(false);
+          return;
+        }
+      } catch {
+        // Fall through to deterministic natural matcher
+      } finally {
+        setIsMergingReply(false);
+      }
+    }
+
     const res = mergeReplyIntoBrief(items, replyInput, { allowNatural: true });
     if (res.error) {
       setReplyNotice({ type: 'warn', text: res.error });
       return;
     }
-    const before = items.filter((it) => it.status === 'confirmed').length;
-    const after = res.items.filter((it) => it.status === 'confirmed').length;
     setItems(res.items);
     setFollowUpDetails(res.followUpDetails);
     setExtraRequests(res.extraRequests);
     setReplyNotice({
-      type: res.isFallback ? 'warn' : 'ok',
-      text: res.naturalMatched
-        ? `Extracted ${res.naturalMatched} confirmed answer(s) from the client's natural reply. Please review.`
-        : res.isFallback
-          ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
-          : `Reply merged: ${after - before} item(s) moved to Confirmed${
-              res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
-            }.`,
+      type: 'warn',
+      text: `Extracted ${res.naturalMatched} confirmed answer(s) from the client's natural reply. Please review.`,
     });
   }
 
@@ -745,6 +791,17 @@ export default function Freelancer() {
                     </button>
                     <button
                       className="btn btn-ghost btn-sm"
+                      onClick={() =>
+                        copy(
+                          formatClientScope({ projectType: analysis.projectType, items, deliverables }),
+                          'Client scope summary copied'
+                        )
+                      }
+                    >
+                      Copy client scope
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
                       onClick={() => {
                         downloadMarkdown();
                         notify('Downloaded project-brief.md');
@@ -943,7 +1000,7 @@ export default function Freelancer() {
                         <li key={q.id}>
                           <div className="q-top">
                             <span className={`prio prio-${q.priority}`}>
-                              {q.priority === 'must' ? 'Must answer' : 'Good to know'}
+                              {q.isAI ? 'AI tailored' : q.priority === 'must' ? 'Must answer' : 'Good to know'}
                             </span>
                             <span className="small muted">{q.label}</span>
                             {questionEdits[q.id] !== undefined && (
@@ -1074,8 +1131,8 @@ export default function Freelancer() {
                   aria-label="Client reply"
                 />
                 <div className="row">
-                  <button className="btn btn-primary" onClick={mergeReply} disabled={!replyInput.trim()}>
-                    Update brief
+                  <button className="btn btn-primary" onClick={mergeReply} disabled={!replyInput.trim() || isMergingReply}>
+                    {isMergingReply ? 'Extracting reply…' : 'Update brief'}
                   </button>
                 </div>
                 {replyNotice && <div className={`notice notice-${replyNotice.type}`}>{replyNotice.text}</div>}

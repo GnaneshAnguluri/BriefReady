@@ -391,5 +391,46 @@ test('Natural WhatsApp reply without [BR:...] updates unresolved slots when allo
   assert.equal(byId.budget.status, 'confirmed');
 });
 
+test('AI customQuestions, mergeAIExtractedReply, and formatClientScope work together', async () => {
+  const { mergeAIExtractedReply } = await import('../src/engine/reply.js');
+  const { formatClientScope } = await import('../src/engine/format.js');
+
+  const msg = 'Build a bakery website with online payments by 29th dec';
+  const aiMock = {
+    projectType: 'website',
+    slots: {
+      deadline: { status: 'confirmed', value: '29th Dec', quote: '29th dec' },
+    },
+    customQuestions: [
+      { label: 'Delivery', question: 'Do you need delivery slot selection?', options: ['Yes', 'Pickup only'] },
+    ],
+  };
+  const verified = verifyAndBuildAnalysis(msg, aiMock);
+  assert.equal(verified.customQuestions.length, 1);
+  assert.equal(verified.customQuestions[0].isAI, true);
+
+  const replyText = 'Budget pandrah hazar (Rs 15,000) aur pages Home, Menu, Contact';
+  const aiReplyMock = verifyAndBuildAnalysis(replyText, {
+    projectType: 'website',
+    slots: {
+      budget: { status: 'confirmed', value: 'Rs 15,000', quote: 'Rs 15,000' },
+      pages: { status: 'confirmed', value: 'Home, Menu, Contact', quote: 'Home, Menu, Contact' },
+      domain: { status: 'confirmed', value: 'GoDaddy', quote: 'GoDaddy' }, // hallucinated!
+    },
+  });
+  const merged = mergeAIExtractedReply(verified.items, replyText, aiReplyMock);
+  assert.equal(merged.matchedCount, 2);
+
+  const scopeText = formatClientScope({
+    projectType: verified.projectType,
+    items: merged.items,
+    deliverables: buildDeliverables(merged.items),
+  });
+  assert.ok(scopeText.includes('Confirmed:'));
+  assert.ok(scopeText.includes('✓ Budget: Rs 15,000'));
+  assert.ok(scopeText.includes('To be confirmed:'));
+  assert.ok(!scopeText.includes('GoDaddy'));
+});
+
 await chain;
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} test suites passed!`);

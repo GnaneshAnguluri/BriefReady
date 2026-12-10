@@ -16,12 +16,16 @@ Return JSON with:
     "definition_of_done": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
     "design": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
     "domain": { "status": "confirmed | unclear | missing", "value": "", "quote": null }
-  }
+  },
+  "customQuestions": [
+    { "label": "Short topic", "question": "Specific clarifying question tailored to this project?", "options": ["Option A", "Option B", "Option C"] }
+  ]
 }
 Rules:
 - Vague terms (jaldi, asap, modern, simple, sasta, affordable, kuch features) MUST be "unclear".
 - Every "confirmed" or "unclear" quote MUST be an exact verbatim substring from the input message.
-- Never guess or invent missing details.`;
+- Never guess or invent missing details.
+- Include 1 to 2 short customQuestions tailored to the project's domain/features, skipping anything already confirmed.`;
 
 /**
  * Applies BriefReady's No-Invention Guardrail to raw AI JSON output.
@@ -89,6 +93,23 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
     states[slot.id] = item;
   }
 
+  const customQuestions = Array.isArray(aiData?.customQuestions)
+    ? aiData.customQuestions
+        .filter((q) => q && typeof q.question === 'string' && q.question.trim())
+        .slice(0, 2)
+        .map((q, idx) => ({
+          id: `ai_q_${idx + 1}`,
+          label: typeof q.label === 'string' && q.label.trim() ? q.label.trim() : 'Project detail',
+          priority: 'nice',
+          isAI: true,
+          text: q.question.trim(),
+          defaultText: q.question.trim(),
+          options: Array.isArray(q.options)
+            ? q.options.filter((o) => typeof o === 'string' && o.trim()).slice(0, 4)
+            : [],
+        }))
+    : [];
+
   return {
     originalText: original,
     cleanedText,
@@ -96,6 +117,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
     activeSlots,
     items,
     states,
+    customQuestions,
     mode: 'ai',
   };
 }

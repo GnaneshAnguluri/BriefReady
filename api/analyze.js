@@ -38,8 +38,12 @@ Return ONLY valid JSON matching:
     "definition_of_done": { "status": "...", "value": "...", "quote": "..." },
     "design": { "status": "...", "value": "...", "quote": "..." },
     "domain": { "status": "...", "value": "...", "quote": "..." }
-  }
-}`;
+  },
+  "customQuestions": [
+    { "label": "Short topic", "question": "Specific clarifying question tailored to this project?", "options": ["Option A", "Option B", "Option C"] }
+  ]
+}
+Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed.`;
 
 const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',

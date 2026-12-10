@@ -118,3 +118,38 @@ export function formatQuestionsMessage(questions) {
   L.push('', 'Thanks!');
   return L.join('\n');
 }
+
+/** Clean, client-facing scope confirmation message (confirmed + To be confirmed). */
+export function formatClientScope({ projectType, items, deliverables }) {
+  const L = [`Hi! Here is a quick summary of what we have agreed so far for your ${projectType.label}:`, ''];
+
+  const confirmed = items.filter((it) => it.status === 'confirmed');
+  if (confirmed.length > 0 || projectType.quote) {
+    L.push('Confirmed:');
+    if (projectType.quote) L.push(`✓ Project: ${projectType.label}`);
+    for (const it of confirmed) {
+      L.push(`✓ ${it.label}: ${it.value}`);
+    }
+  } else {
+    L.push('Confirmed: None yet.');
+  }
+
+  if (deliverables?.pendingItems?.length > 0) {
+    L.push('', 'To be confirmed:');
+    for (const p of deliverables.pendingItems) {
+      if (p.status !== 'assumption') {
+        L.push(`• ${p.label}`);
+      }
+    }
+  }
+
+  if (deliverables?.extraApprovals?.length > 0) {
+    L.push('', 'Extra requests (pending approval):');
+    for (const e of deliverables.extraApprovals) {
+      L.push(`• ${e.text}`);
+    }
+  }
+
+  L.push('', 'Please let me know if everything looks good!');
+  return L.join('\n');
+}
