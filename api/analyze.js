@@ -41,7 +41,30 @@ Return ONLY valid JSON matching:
   }
 }`;
 
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+const GEMINI_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-1.5-flash-latest',
+];
+
+async function discoverFlashModel(apiKey) {
+  const listRes = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}`
+  );
+  if (!listRes.ok) return null;
+  const listData = await listRes.json();
+  const candidates = (listData?.models || []).filter(
+    (m) =>
+      Array.isArray(m.supportedGenerationMethods) &&
+      m.supportedGenerationMethods.includes('generateContent')
+  );
+  const preferred =
+    candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
+    candidates.find((m) => /gemini/i.test(m.name)) ||
+    candidates[0];
+  return preferred ? preferred.name.replace(/^models\//, '') : null;
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -64,11 +87,11 @@ export default async function handler(req, res) {
     let lastStatus = 502;
     let lastMsg = 'Gemini API request failed.';
 
-    for (const model of GEMINI_MODELS) {
+    const callModel = async (model) => {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey.trim()
       )}`;
-      const response = await fetch(endpoint, {
+      return fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -80,6 +103,13 @@ export default async function handler(req, res) {
           },
         }),
       });
+    };
+
+    const modelsToTry = [...GEMINI_MODELS];
+    let triedDiscovery = false;
+
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const response = await callModel(modelsToTry[i]);
 
       if (response.ok) {
         const data = await response.json();
@@ -87,21 +117,26 @@ export default async function handler(req, res) {
         if (!rawJson) {
           return res.status(502).json({ error: 'Empty response from Gemini API.' });
         }
-        const parsed = JSON.parse(rawJson);
-        return res.status(200).json(parsed);
+        return res.status(200).json(JSON.parse(rawJson));
       }
 
       lastStatus = response.status;
       const errBody = await response.text();
       try {
-        const parsedErr = JSON.parse(errBody);
-        lastMsg = parsedErr?.error?.message || lastMsg;
+        lastMsg = JSON.parse(errBody)?.error?.message || lastMsg;
       } catch {
         lastMsg = errBody.slice(0, 200) || lastMsg;
       }
 
-      // Only retry with fallback model on 404 (model not found)
       if (response.status !== 404) break;
+
+      if (i === modelsToTry.length - 1 && !triedDiscovery) {
+        triedDiscovery = true;
+        const discovered = await discoverFlashModel(apiKey);
+        if (discovered && !modelsToTry.includes(discovered)) {
+          modelsToTry.push(discovered);
+        }
+      }
     }
 
     return res.status(502).json({

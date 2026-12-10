@@ -109,11 +109,18 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
   try {
     let aiData;
     if (apiKey && apiKey.trim()) {
-      const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+      const models = [
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-2.0-flash-lite',
+        'gemini-1.5-flash-latest',
+      ];
       let lastStatus = 502;
       let lastMsg = 'Check your API key.';
+      let triedDiscovery = false;
 
-      for (const model of models) {
+      for (let i = 0; i < models.length; i++) {
+        const model = models[i];
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
           apiKey.trim()
         )}`;
@@ -145,6 +152,32 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
           if (errText) lastMsg = errText.slice(0, 160);
         }
         if (res.status !== 404) break;
+
+        if (i === models.length - 1 && !triedDiscovery) {
+          triedDiscovery = true;
+          const listRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+              apiKey.trim()
+            )}`,
+            { signal: controller.signal }
+          ).catch(() => null);
+          if (listRes?.ok) {
+            const listData = await listRes.json();
+            const candidates = (listData?.models || []).filter(
+              (m) =>
+                Array.isArray(m.supportedGenerationMethods) &&
+                m.supportedGenerationMethods.includes('generateContent')
+            );
+            const preferred =
+              candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
+              candidates.find((m) => /gemini/i.test(m.name)) ||
+              candidates[0];
+            const discovered = preferred ? preferred.name.replace(/^models\//, '') : null;
+            if (discovered && !models.includes(discovered)) {
+              models.push(discovered);
+            }
+          }
+        }
       }
 
       if (!aiData) {
