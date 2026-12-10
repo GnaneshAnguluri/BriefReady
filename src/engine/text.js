@@ -66,10 +66,32 @@ const STOP_WORDS = new Set([
   'chahiye',
 ]);
 
+const MONTH_ALIASES = {
+  jan: 'january',
+  feb: 'february',
+  mar: 'march',
+  apr: 'april',
+  jun: 'june',
+  jul: 'july',
+  aug: 'august',
+  sep: 'september',
+  sept: 'september',
+  oct: 'october',
+  nov: 'november',
+  dec: 'december',
+};
+
+const normalizeToken = (w) => {
+  const ord = w.replace(/^(\d+)(?:st|nd|rd|th)$/, '$1');
+  if (MONTH_ALIASES[ord]) return MONTH_ALIASES[ord];
+  return ord;
+};
+
 const tokenize = (s) =>
   norm(s)
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
+    .map(normalizeToken)
+    .filter((w) => w.length > 1 && !STOP_WORDS.has(w));
 
 /**
  * Quote-lock check: compares newly added words in `edited` against `originalValue`.
@@ -78,8 +100,9 @@ const tokenize = (s) =>
 export function stillSupported(originalValue, editedValue, quote) {
   if (!quote) return false;
   const oldTokens = new Set(tokenize(originalValue));
+  const qTokens = new Set(tokenize(quote));
   const qNorm = norm(quote);
   const newTokens = tokenize(editedValue).filter((w) => !oldTokens.has(w));
   if (newTokens.length === 0) return true;
-  return newTokens.every((w) => qNorm.includes(w));
+  return newTokens.every((w) => qTokens.has(w) || qNorm.includes(w));
 }

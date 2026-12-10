@@ -344,7 +344,7 @@ test('Risk flags: very short deadline and very low budget', async () => {
   assert.ok(findRisks(big.projectType, big.items).some((x) => x.id === 'scope'));
 });
 
-test('AI Guardrail: Downgrades unverified AI quotes, keeps verbatim ones', () => {
+test('AI Guardrail: Downgrades unverified AI quotes, keeps verbatim ones and sets bucket/projectType quote', () => {
   const msg = 'Build a bakery website with online payments by 29th dec';
   const aiMock = {
     projectType: 'website',
@@ -354,9 +354,41 @@ test('AI Guardrail: Downgrades unverified AI quotes, keeps verbatim ones', () =>
     },
   };
   const verified = verifyAndBuildAnalysis(msg, aiMock);
+  assert.equal(verified.projectType.quote, 'website');
   assert.equal(verified.states.deadline.status, 'confirmed');
+  assert.equal(verified.states.deadline.bucket, 'confirmed');
   assert.equal(verified.states.budget.status, 'unclear');
+  assert.equal(verified.states.budget.bucket, 'unclear');
   assert.equal(verified.states.budget.quote, null);
+});
+
+test('Quote-lock allows harmless date formatting while blocking added scope', () => {
+  assert.equal(stillSupported('29th dec', '29 December', '29th dec'), true);
+  assert.equal(stillSupported('29th dec', '29 December plus 5 revisions', '29th dec'), false);
+});
+
+test('Client link preserves custom edited question prompts', async () => {
+  const { makeLink } = await import('../src/engine/link.js');
+  const url = makeLink(['deadline', 'budget'], 'en', '919876543210', {}, { deadline: 'Exact launch date?' });
+  const hash = '#' + url.split('#')[1];
+  const decoded = readLink(hash);
+  assert.equal(decoded.customPrompts.deadline, 'Exact launch date?');
+});
+
+test('Natural WhatsApp reply without [BR:...] updates unresolved slots when allowNatural is true', () => {
+  const base = analyzeMessage('Build a website');
+  const merged = mergeReplyIntoBrief(
+    base.items,
+    'Home, About, Contact pages chahiye aur budget Rs 15,000 hai',
+    { allowNatural: true }
+  );
+  assert.equal(merged.error, null);
+  assert.equal(merged.naturalMatched, 2);
+  const byId = Object.fromEntries(merged.items.map((i) => [i.id, i]));
+  assert.equal(byId.pages.status, 'confirmed');
+  assert.equal(byId.pages.bucket, 'confirmed');
+  assert.equal(byId.pages.source, 'client');
+  assert.equal(byId.budget.status, 'confirmed');
 });
 
 await chain;

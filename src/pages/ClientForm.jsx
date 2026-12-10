@@ -4,7 +4,7 @@ import { getActiveFollowUps } from '../engine/questions.js';
 import { buildClientReplyText, waUrl, smsUrl } from '../engine/reply.js';
 import { copyText } from '../utils/clipboard.js';
 
-export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = {} }) {
+export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = {}, customPrompts = {} }) {
   const [lang, setLang] = useState(['en', 'hi', 'hing'].includes(initialLang) ? initialLang : 'en');
   const [answers, setAnswers] = useState({});
   const [followUpAnswers, setFollowUpAnswers] = useState({});
@@ -116,9 +116,11 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
         <form onSubmit={handleSubmit}>
           {validIds.map((slotId, idx) => {
             const q = QUESTIONS[slotId];
-            const prompt = quotes[slotId]
-              ? (q.vague[lang] || q.vague.en).replace('{quote}', quotes[slotId])
-              : q.missing[lang] || q.missing.en;
+            const prompt =
+              customPrompts[slotId] ||
+              (quotes[slotId]
+                ? (q.vague[lang] || q.vague.en).replace('{quote}', quotes[slotId])
+                : q.missing[lang] || q.missing.en);
             const selected = answers[slotId];
 
             return (

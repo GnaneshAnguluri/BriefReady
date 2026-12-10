@@ -1,5 +1,6 @@
 import { PROJECT_TYPES, SLOT_MAP } from '../data/slots.js';
 import { cleanEmailText, quoteExists } from './text.js';
+import { detectProjectType } from './analyze.js';
 
 const CLIENT_SYSTEM_PROMPT = `You are BriefReady's strict project brief extractor.
 Analyze the client's message (English, Hindi, or Hinglish) and extract ONLY facts explicitly stated.
@@ -29,8 +30,12 @@ Rules:
 export function verifyAndBuildAnalysis(originalText, aiData) {
   const original = String(originalText || '');
   const cleanedText = cleanEmailText(original);
-  const ptKey = PROJECT_TYPES[aiData?.projectType] ? aiData.projectType : 'general';
-  const projectType = PROJECT_TYPES[ptKey];
+  const detectedPt = detectProjectType(cleanedText, original);
+  const ptKey = PROJECT_TYPES[aiData?.projectType] ? aiData.projectType : detectedPt.id;
+  const projectType = {
+    ...PROJECT_TYPES[ptKey],
+    quote: detectedPt.id === ptKey ? detectedPt.quote : null,
+  };
   const activeSlots = projectType.slotIds.map((id) => SLOT_MAP[id]).filter(Boolean);
 
   const items = [];
@@ -74,6 +79,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
       value,
       originalValue: value,
       status,
+      bucket: status,
       originalStatus: status,
       source,
       quote,
@@ -86,7 +92,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
   return {
     originalText: original,
     cleanedText,
-    projectType: { ...projectType, quote: null },
+    projectType,
     activeSlots,
     items,
     states,

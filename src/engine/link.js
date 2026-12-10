@@ -6,7 +6,7 @@
  * The link keeps the current path, so it also works when the app is deployed
  * under a sub-path (e.g. GitHub Pages).
  */
-export function makeLink(ids, lang = 'en', to = '', quotes = {}) {
+export function makeLink(ids, lang = 'en', to = '', quotes = {}, customPrompts = {}) {
   const cleanTo = String(to || '').replace(/[^\d]/g, '');
   const base =
     typeof window !== 'undefined' && window.location
@@ -20,6 +20,10 @@ export function makeLink(ids, lang = 'en', to = '', quotes = {}) {
     Object.entries(quotes || {}).filter(([id, v]) => ids.includes(id) && v)
   );
   if (Object.keys(q).length > 0) p.set('q', JSON.stringify(q));
+  const ed = Object.fromEntries(
+    Object.entries(customPrompts || {}).filter(([id, v]) => ids.includes(id) && typeof v === 'string' && v.trim())
+  );
+  if (Object.keys(ed).length > 0) p.set('ed', JSON.stringify(ed));
   return `${base}#${p.toString()}`;
 }
 
@@ -32,7 +36,7 @@ export function readLink(hashStr) {
         : '';
 
   if (!rawHash || !rawHash.includes('form=')) {
-    return { isForm: false, ids: [], lang: 'en', to: '', quotes: {} };
+    return { isForm: false, ids: [], lang: 'en', to: '', quotes: {}, customPrompts: {} };
   }
 
   const p = new URLSearchParams(rawHash.replace(/^#/, ''));
@@ -53,11 +57,24 @@ export function readLink(hashStr) {
     quotes = {};
   }
 
+  let customPrompts = {};
+  try {
+    const parsedEd = JSON.parse(p.get('ed') || '{}');
+    if (parsedEd && typeof parsedEd === 'object') {
+      customPrompts = Object.fromEntries(
+        Object.entries(parsedEd).filter(([, v]) => typeof v === 'string' && v.length <= 240)
+      );
+    }
+  } catch {
+    customPrompts = {};
+  }
+
   return {
     isForm: true,
     ids,
     lang: p.get('lang') || 'en',
     to: p.get('to') || '',
     quotes,
+    customPrompts,
   };
 }

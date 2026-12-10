@@ -93,7 +93,7 @@ function StatusBadge({ item }) {
     return <span className="badge b-assumption">Your assumption, not confirmed</span>;
   }
   if (item.status === 'unclear') return <span className="badge b-unclear">Unclear</span>;
-  return <span className="badge b-missing">Not stated</span>;
+  return <span className="badge b-missing">To be confirmed</span>;
 }
 
 function SectionHead({ tone, icon, title, count, hint }) {
@@ -292,11 +292,18 @@ export default function Freelancer() {
   const startText = saved?.originalText ?? SAMPLES[0].text;
 
   const [rawInput, setRawInput] = useState(saved?.rawInput ?? startText);
-  const [analysis, setAnalysis] = useState(() => analyzeMessage(startText));
+  const [analysis, setAnalysis] = useState(() => {
+    const base = analyzeMessage(startText);
+    if (saved?.projectType) {
+      return { ...base, projectType: saved.projectType, mode: saved.analysisMode || 'rules' };
+    }
+    return base;
+  });
   const [items, setItems] = useState(() => saved?.items ?? analysis.items);
 
   // Smart AI Mode & optional local Gemini API key (BYOK)
-  const [engineMode, setEngineMode] = useState('ai');
+  const [engineMode, setEngineMode] = useState(saved?.engineMode ?? 'ai');
+  const [rightTab, setRightTab] = useState('all');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiNotice, setAiNotice] = useState(null);
   const [showKeyBox, setShowKeyBox] = useState(false);
@@ -326,25 +333,37 @@ export default function Freelancer() {
   }
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  /* ---------- live analysis while typing (debounced) ---------- */
+  /* ---------- live analysis while typing (Fast Rules mode only) ---------- */
   useEffect(() => {
+    if (engineMode !== 'rules') return undefined;
     if (rawInput === analysis.originalText) return undefined;
     const t = setTimeout(() => applyAnalysis(rawInput, true), 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawInput]);
+  }, [rawInput, engineMode]);
 
   /* ---------- auto-save on this device ---------- */
   useEffect(() => {
     try {
       localStorage.setItem(
         STORE_KEY,
-        JSON.stringify({ rawInput, originalText: analysis.originalText, items, questionEdits, followUpDetails, extraRequests, phone })
+        JSON.stringify({
+          rawInput,
+          originalText: analysis.originalText,
+          projectType: analysis.projectType,
+          analysisMode: analysis.mode || 'rules',
+          engineMode,
+          items,
+          questionEdits,
+          followUpDetails,
+          extraRequests,
+          phone,
+        })
       );
     } catch {
       /* storage unavailable: the app still works without it */
     }
-  }, [rawInput, analysis.originalText, items, questionEdits, followUpDetails, extraRequests, phone]);
+  }, [rawInput, analysis.originalText, analysis.projectType, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
 
   /* ---------- derived ---------- */
   const statesMap = useMemo(() => Object.fromEntries(items.map((it) => [it.id, it])), [items]);
@@ -436,7 +455,11 @@ export default function Freelancer() {
 
   function loadText(text) {
     setRawInput(text);
-    applyAnalysis(text, false);
+    if (!String(text || '').trim() || engineMode === 'rules') {
+      applyAnalysis(text, false);
+    } else {
+      runSmartAnalyze(text);
+    }
   }
 
   function editItem(id, newValue) {
@@ -483,7 +506,7 @@ export default function Freelancer() {
   }
 
   function mergeReply() {
-    const res = mergeReplyIntoBrief(items, replyInput);
+    const res = mergeReplyIntoBrief(items, replyInput, { allowNatural: true });
     if (res.error) {
       setReplyNotice({ type: 'warn', text: res.error });
       return;
@@ -495,11 +518,13 @@ export default function Freelancer() {
     setExtraRequests(res.extraRequests);
     setReplyNotice({
       type: res.isFallback ? 'warn' : 'ok',
-      text: res.isFallback
-        ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
-        : `Reply merged: ${after - before} item(s) moved to Confirmed${
-            res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
-          }.`,
+      text: res.naturalMatched
+        ? `Extracted ${res.naturalMatched} confirmed answer(s) from the client's natural reply. Please review.`
+        : res.isFallback
+          ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
+          : `Reply merged: ${after - before} item(s) moved to Confirmed${
+              res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
+            }.`,
     });
   }
 
@@ -533,7 +558,7 @@ export default function Freelancer() {
     const quotes = Object.fromEntries(
       picked.filter((p) => p.reason === 'unclear' && p.quote).map((p) => [p.id, p.quote])
     );
-    setLink(makeLink(picked.map((p) => p.id), lang, phone, quotes));
+    setLink(makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits));
   }
 
   function selectItem(id) {
@@ -622,7 +647,7 @@ export default function Freelancer() {
               value={rawInput}
               onChange={(e) => setRawInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) applyAnalysis(rawInput, true);
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runSmartAnalyze(rawInput);
               }}
               placeholder="Paste the client’s WhatsApp message or email here…"
               aria-label="Client request"
@@ -630,7 +655,10 @@ export default function Freelancer() {
             <div className="input-foot">
               <span className="small muted">{rawInput.length} characters</span>
               <span className="live">
-                <i aria-hidden="true" /> Brief updates as you type
+                <i aria-hidden="true" />{' '}
+                {engineMode === 'ai'
+                  ? 'Smart AI mode (click button to analyze)'
+                  : 'Fast Rules mode — updates as you type'}
               </span>
             </div>
             <div className="row">
@@ -739,6 +767,50 @@ export default function Freelancer() {
                 )}
               </section>
 
+              {/* Workspace view tabs */}
+              <div className="workspace-tabs" role="tablist" aria-label="Brief workspace sections">
+                <div className="seg">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === 'all'}
+                    className={rightTab === 'all' ? 'on' : ''}
+                    onClick={() => setRightTab('all')}
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === 'brief'}
+                    className={rightTab === 'brief' ? 'on' : ''}
+                    onClick={() => setRightTab('brief')}
+                  >
+                    1. Brief ({items.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === 'deliverables'}
+                    className={rightTab === 'deliverables' ? 'on' : ''}
+                    onClick={() => setRightTab('deliverables')}
+                  >
+                    2. Checklist ({deliverables.confirmedDeliverables.length + (pq ? 1 : 0)}/{items.length + (pq ? 1 : 0)})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === 'client'}
+                    className={rightTab === 'client' ? 'on' : ''}
+                    onClick={() => setRightTab('client')}
+                  >
+                    3. Ask &amp; Reply ({questions.length})
+                  </button>
+                </div>
+              </div>
+
+              {(rightTab === 'all' || rightTab === 'brief') && (
+                <>
               {/* Confirmed */}
               <section className="card">
                 <SectionHead
@@ -792,15 +864,18 @@ export default function Freelancer() {
                     icon="!"
                     title="Missing decisions"
                     count={groups.missing.length}
-                    hint="Not mentioned at all. These are never filled in with a guess."
+                    hint="Not mentioned at all. Marked To be confirmed — never filled with a guess."
                   />
                   {groups.missing.map((it) => (
                     <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
                   ))}
                 </section>
               )}
+                </>
+              )}
 
-              {/* Deliverables */}
+              {(rightTab === 'all' || rightTab === 'deliverables') && (
+              /* Deliverables */
               <section className="card">
                 <SectionHead
                   tone="neutral"
@@ -812,7 +887,7 @@ export default function Freelancer() {
                     deliverables.extraApprovals.length +
                     (pq ? 1 : 0)
                   }
-                  hint="Ticked = agreed by the client. Empty = waiting for an answer."
+                  hint="Ticked = confirmed by the client. Empty = To be confirmed."
                 />
                 <ul className="checklist">
                   {pq && (
@@ -833,7 +908,7 @@ export default function Freelancer() {
                       <span className="ck-box" />
                       <span>{p.label}</span>
                       <span className={`ck-src ${p.status === 'assumption' ? 'ck-assume' : ''}`}>
-                        {p.status === 'assumption' ? 'assumption, confirm first' : 'waiting for client'}
+                        {p.status === 'assumption' ? 'assumption, confirm first' : 'To be confirmed'}
                       </span>
                     </li>
                   ))}
@@ -846,7 +921,10 @@ export default function Freelancer() {
                   ))}
                 </ul>
               </section>
+              )}
 
+              {(rightTab === 'all' || rightTab === 'client') && (
+                <>
               {/* Questions */}
               <section className="card">
                 <SectionHead
@@ -1002,13 +1080,17 @@ export default function Freelancer() {
                 </div>
                 {replyNotice && <div className={`notice notice-${replyNotice.type}`}>{replyNotice.text}</div>}
               </section>
+                </>
+              )}
             </>
           )}
         </div>
       </main>
 
       <footer className="foot small muted">
-        Runs entirely in your browser and saves on this device only. Nothing you paste leaves this device.
+        {engineMode === 'ai'
+          ? 'Smart AI mode sends your pasted request to Google Gemini (gemini-3.5-flash-lite) via /api/analyze for extraction (not stored by BriefReady); all edits and replies stay in your browser.'
+          : 'Fast Rules mode runs 100% locally in your browser and saves on this device only. Nothing leaves your device.'}
       </footer>
 
       <div className={`toast ${toast ? 'show' : ''}`} role="status" aria-live="polite">

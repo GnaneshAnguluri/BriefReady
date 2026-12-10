@@ -89,7 +89,7 @@ export function formatBrief({
   if (projectType.quote) L.push(`${done} ${projectType.label}`);
   for (const d of deliverables.confirmedDeliverables) L.push(`${done} ${d.text}`);
   for (const p of deliverables.pendingItems) {
-    const tag = p.status === 'assumption' ? 'assumption, confirm with client' : 'waiting for client';
+    const tag = p.status === 'assumption' ? 'assumption, confirm with client' : 'To be confirmed';
     L.push(`${open} ${p.label} (${tag})`);
   }
   for (const e of deliverables.extraApprovals) {

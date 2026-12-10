@@ -1,5 +1,7 @@
 import { QUESTIONS, FOLLOWUP_QUESTIONS, getOptionLabel } from '../data/questions.js';
 import { SLOT_MAP } from '../data/slots.js';
+import { detectSlot } from './analyze.js';
+import { cleanEmailText } from './text.js';
 
 export function waUrl(to, text) {
   const cleanTo = String(to || '').replace(/[^\d]/g, '');
@@ -142,9 +144,47 @@ export function parseReply(text) {
 /**
  * Merges parsed client reply into brief items and returns updated items, followUpDetails, and extraRequests.
  */
-export function mergeReplyIntoBrief(briefItems, replyText) {
+export function mergeReplyIntoBrief(briefItems, replyText, { allowNatural = false } = {}) {
   const { parsed, extraLines, isFallback, error } = parseReply(replyText);
   if (!parsed && extraLines.length === 0) {
+    if (allowNatural) {
+      const rawReply = String(replyText || '');
+      const cleanedReply = cleanEmailText(rawReply);
+      let matchedCount = 0;
+      const updatedItems = briefItems.map((item) => {
+        if (item.status === 'confirmed') return item;
+        const slot = SLOT_MAP[item.id];
+        if (!slot) return item;
+        const hit = detectSlot(slot, cleanedReply, rawReply);
+        if (hit && hit.status === 'confirmed' && hit.value) {
+          matchedCount++;
+          return {
+            ...item,
+            value: hit.value,
+            originalValue: hit.value,
+            status: 'confirmed',
+            bucket: 'confirmed',
+            originalStatus: 'confirmed',
+            source: 'client',
+            quote: `Client replied: "${hit.quote || hit.value}"`,
+            quotes: [],
+            earlierQuote: item.quote || null,
+          };
+        }
+        return item;
+      });
+      if (matchedCount > 0) {
+        return {
+          items: updatedItems,
+          followUpDetails: [],
+          extraRequests: [],
+          isFallback: true,
+          naturalMatched: matchedCount,
+          error: null,
+        };
+      }
+    }
+
     return {
       items: briefItems,
       followUpDetails: [],
