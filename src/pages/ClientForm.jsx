@@ -4,7 +4,7 @@ import { getActiveFollowUps } from '../engine/questions.js';
 import { buildClientReplyText, waUrl, smsUrl } from '../engine/reply.js';
 import { copyText } from '../utils/clipboard.js';
 
-export default function ClientForm({ ids, initialLang = 'en', to = '' }) {
+export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = {} }) {
   const [lang, setLang] = useState(['en', 'hi', 'hing'].includes(initialLang) ? initialLang : 'en');
   const [answers, setAnswers] = useState({});
   const [followUpAnswers, setFollowUpAnswers] = useState({});
@@ -20,6 +20,12 @@ export default function ClientForm({ ids, initialLang = 'en', to = '' }) {
       : null;
 
   const activeFollowUpIds = useMemo(() => getActiveFollowUps(answers), [answers]);
+  const validIds = ids.filter((id) => QUESTIONS[id]);
+  const answeredCount = validIds.filter((id) => {
+    const v = answers[id];
+    return Array.isArray(v) ? v.length > 0 : Boolean(v);
+  }).length;
+  const progress = validIds.length ? Math.round((answeredCount / validIds.length) * 100) : 0;
 
   function toggleOption(slotId, optId, type, isFollowUp = false) {
     const setter = isFollowUp ? setFollowUpAnswers : setAnswers;
@@ -67,16 +73,16 @@ export default function ClientForm({ ids, initialLang = 'en', to = '' }) {
 
   return (
     <div className="client-shell">
-      <div className="card">
-        <div className="brand" style={{ marginBottom: 10 }}>
+      <div className="card client-head">
+        <div className="brand" style={{ marginBottom: 12 }}>
           <div className="brand-mark">BR</div>
           <div>
             <h2>{ui.title}</h2>
-            <div className="brand-sub">{ui.subtitle}</div>
+            <p className="brand-sub">{ui.subtitle}</p>
           </div>
         </div>
 
-        <div className="sample-bar">
+        <div className="seg" style={{ marginBottom: 12 }}>
           {[
             { id: 'en', label: 'English' },
             { id: 'hi', label: 'हिंदी' },
@@ -85,27 +91,42 @@ export default function ClientForm({ ids, initialLang = 'en', to = '' }) {
             <button
               key={l.id}
               type="button"
-              className={`chip ${lang === l.id ? 'active' : ''}`}
+              className={lang === l.id ? 'on' : ''}
               onClick={() => setLang(l.id)}
             >
               {l.label}
             </button>
           ))}
         </div>
+        {validIds.length > 0 && (
+          <div className="progress" aria-label={`${answeredCount} of ${validIds.length} answered`}>
+            <div className="progress-bar">
+              <span style={{ width: `${progress}%` }} />
+            </div>
+            <span className="small muted">
+              {answeredCount}/{validIds.length}
+            </span>
+          </div>
+        )}
       </div>
 
       {ids.length === 0 ? (
         <div className="card">{ui.emptyForm}</div>
       ) : (
         <form onSubmit={handleSubmit}>
-          {ids.map((slotId) => {
+          {validIds.map((slotId, idx) => {
             const q = QUESTIONS[slotId];
-            if (!q) return null;
-            const prompt = q.missing[lang] || q.missing.en;
+            const prompt = quotes[slotId]
+              ? (q.vague[lang] || q.vague.en).replace('{quote}', quotes[slotId])
+              : q.missing[lang] || q.missing.en;
             const selected = answers[slotId];
 
             return (
-              <div key={slotId} className="card">
+              <div key={slotId} className="card q-card">
+                <div className="q-num">
+                  {idx + 1} / {validIds.length}
+                  {q.type === 'multi' && <span> · {lang === 'hi' ? 'एक से ज़्यादा चुन सकते हैं' : lang === 'hing' ? 'Ek se zyada choose kar sakte hain' : 'Pick all that apply'}</span>}
+                </div>
                 <h3 className="card-title">{prompt}</h3>
                 <div className="option-grid">
                   {q.options.map((opt) => {
@@ -187,7 +208,7 @@ export default function ClientForm({ ids, initialLang = 'en', to = '' }) {
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', minHeight: 48 }}>
+          <button type="submit" className="btn btn-primary btn-block" disabled={answeredCount === 0}>
             {ui.submitBtn}
           </button>
         </form>

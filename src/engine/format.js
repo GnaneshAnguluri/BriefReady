@@ -1,0 +1,120 @@
+// Formats the full brief for copying (plain text) or downloading (Markdown).
+import { UNCLEAR_HINTS, MISSING_HINTS, VERDICT } from '../data/hints.js';
+
+const q = (s) => `"${s}"`;
+
+export function evidenceText(item) {
+  if (item.source === 'client') return `client's reply: ${item.value}`;
+  const quotes = item.quotes?.length ? item.quotes : item.quote ? [item.quote] : [];
+  return quotes.length ? `client wrote ${quotes.map(q).join(', ')}` : '';
+}
+
+export function formatBrief({
+  projectType,
+  originalText,
+  score,
+  light,
+  items,
+  deliverables,
+  questions = [],
+  risks = [],
+  markdown = false,
+}) {
+  const md = markdown;
+  const H = (t) => (md ? `## ${t}` : `--- ${t.toUpperCase()} ---`);
+  const bullet = md ? '-' : '•';
+  const L = [];
+
+  L.push(md ? `# Project brief: ${projectType.label}` : `PROJECT BRIEF: ${projectType.label.toUpperCase()}`);
+  L.push(`Clarity: ${score}% (${VERDICT[light] || light})`);
+
+  // 1. Original request, quoted verbatim
+  L.push('', H('Original request (quoted)'));
+  const original = String(originalText || '').trim();
+  if (original) {
+    for (const line of original.split(/\r?\n/)) L.push(`> ${line}`);
+  } else {
+    L.push('(empty)');
+  }
+
+  // Risks to check
+  if (risks.length) {
+    L.push('', H('Check before agreeing'));
+    for (const r of risks) L.push(`${bullet} ${r.text}`);
+  }
+
+  // 2. Confirmed requirements
+  const confirmed = items.filter((it) => it.status === 'confirmed');
+  L.push('', H('Confirmed requirements'));
+  if (projectType.quote) {
+    L.push(`${bullet} Project type: ${projectType.label} (client wrote ${q(projectType.quote)})`);
+  }
+  if (confirmed.length === 0 && !projectType.quote) L.push('None yet.');
+  for (const it of confirmed) {
+    const ev = evidenceText(it);
+    L.push(`${bullet} ${it.label}: ${it.value}${ev ? ` (${ev})` : ''}`);
+  }
+
+  // 3. Unclear wording
+  const unclear = items.filter((it) => it.status === 'unclear');
+  if (unclear.length) {
+    L.push('', H('Unclear wording'));
+    for (const it of unclear) {
+      L.push(`${bullet} ${it.label}: client wrote ${q(it.quote)}. ${UNCLEAR_HINTS[it.id] || ''}`.trim());
+    }
+  }
+
+  // 4. Missing decisions
+  const missing = items.filter((it) => it.status === 'missing');
+  if (missing.length) {
+    L.push('', H('Missing decisions'));
+    for (const it of missing) {
+      L.push(`${bullet} ${it.label}: ${MISSING_HINTS[it.id] || 'Not stated by the client.'}`);
+    }
+  }
+
+  // 5. Assumptions (never presented as facts)
+  const assumptions = items.filter((it) => it.status === 'assumption');
+  if (assumptions.length) {
+    L.push('', H('Assumptions (not confirmed by client)'));
+    for (const it of assumptions) {
+      L.push(`${bullet} ${it.label}: ${it.value} (ASSUMPTION, needs client confirmation)`);
+    }
+  }
+
+  // 6. Deliverables checklist
+  L.push('', H('Deliverables checklist'));
+  const done = md ? '- [x]' : '[✓]';
+  const open = md ? '- [ ]' : '[ ]';
+  if (projectType.quote) L.push(`${done} ${projectType.label}`);
+  for (const d of deliverables.confirmedDeliverables) L.push(`${done} ${d.text}`);
+  for (const p of deliverables.pendingItems) {
+    const tag = p.status === 'assumption' ? 'assumption, confirm with client' : 'waiting for client';
+    L.push(`${open} ${p.label} (${tag})`);
+  }
+  for (const e of deliverables.extraApprovals) {
+    L.push(`${open} EXTRA REQUEST: ${e.text} (outside original scope, needs approval)`);
+  }
+
+  // 7. Questions for the client
+  if (questions.length) {
+    L.push('', H('Questions for the client'));
+    questions.forEach((qu, i) => {
+      L.push(`${i + 1}. ${qu.text}`);
+      if (qu.options?.length) L.push(`   Options: ${qu.options.join(' · ')}`);
+    });
+  }
+
+  return L.join('\n');
+}
+
+/** Short message the freelancer can paste into WhatsApp or email. */
+export function formatQuestionsMessage(questions) {
+  const L = ['Hi! Before I start, I need a few quick details:', ''];
+  questions.forEach((qu, i) => {
+    L.push(`${i + 1}. ${qu.text}`);
+    if (qu.options?.length) L.push(`   (${qu.options.join(' · ')})`);
+  });
+  L.push('', 'Thanks!');
+  return L.join('\n');
+}

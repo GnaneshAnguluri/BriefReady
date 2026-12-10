@@ -1,4 +1,33 @@
-import { FOLLOWUPS } from '../data/questions.js';
+import { FOLLOWUPS, QUESTIONS } from '../data/questions.js';
+import { SLOT_MAP } from '../data/slots.js';
+
+/**
+ * Turns picked slots into readable client questions (for the freelancer's
+ * view and the copied brief). `edits` maps slot id -> freelancer's own wording.
+ */
+export function buildQuestionList(picked, lang = 'en', edits = {}) {
+  return picked
+    .filter((p) => QUESTIONS[p.id])
+    .map((p) => {
+      const bank = QUESTIONS[p.id];
+      const template =
+        p.reason === 'unclear' && p.quote
+          ? (bank.vague[lang] || bank.vague.en).replace('{quote}', p.quote)
+          : bank.missing[lang] || bank.missing.en;
+      const weight = SLOT_MAP[p.id]?.weight || 0;
+      return {
+        id: p.id,
+        label: SLOT_MAP[p.id]?.label || p.id,
+        reason: p.reason,
+        quote: p.quote,
+        priority: weight >= 8 ? 'must' : 'nice',
+        text: edits[p.id] ?? template,
+        defaultText: template,
+        options: bank.options.map((o) => o[lang] || o.en),
+        multi: bank.type === 'multi',
+      };
+    });
+}
 
 /**
  * Picks up to `max` unresolved (unclear or missing) slots ordered by importance.

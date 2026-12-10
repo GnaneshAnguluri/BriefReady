@@ -187,8 +187,13 @@ export function mergeReplyIntoBrief(briefItems, replyText) {
       value: readable,
       originalValue: readable,
       status: 'confirmed',
+      bucket: 'confirmed',
+      originalStatus: 'confirmed',
       source: 'client',
-      quote: item.quote || `Client selected: ${readable}`,
+      // The evidence is now the client's own answer, not a phrase in the request
+      quote: `Client selected: ${readable}`,
+      quotes: [],
+      earlierQuote: item.quote || null,
     };
   });
 

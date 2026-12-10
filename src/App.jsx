@@ -13,7 +13,7 @@ export default function App() {
   }, []);
 
   if (route.isForm) {
-    return <ClientForm ids={route.ids} initialLang={route.lang} to={route.to} />;
+    return <ClientForm ids={route.ids} initialLang={route.lang} to={route.to} quotes={route.quotes} />;
   }
 
   return <Freelancer />;

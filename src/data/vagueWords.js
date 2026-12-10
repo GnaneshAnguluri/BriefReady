@@ -14,13 +14,45 @@ export const VAGUE_WORDS = {
     'fatafat',
     'abhi',
     'jitna jaldi ho sake',
+    'jaldi se jaldi',
+    'as soon as possible',
+    'quick',
+    'whenever possible',
+    'at the earliest',
     'जल्दी',
     'तुरंत',
     'अभी',
     'फटाफट',
   ],
+  quantity: [
+    'some posts',
+    'few posts',
+    'a few posts',
+    'kuch posts',
+    'regular posts',
+    'some videos',
+    'few videos',
+    'kuch videos',
+    'some articles',
+    'few articles',
+    'some reels',
+    'kuch reels',
+    'some instagram',
+    'few instagram',
+    'kuch instagram',
+    'some youtube',
+    'kuch youtube',
+    'regularly',
+    'daily posts',
+    'multiple',
+    'bulk',
+    'lots of',
+  ],
   pages: [
     'few pages',
+    'a few pages',
+    'multiple pages',
+    'all pages',
     'some pages',
     'couple of pages',
     'kuch pages',
@@ -51,6 +83,10 @@ export const VAGUE_WORDS = {
     'low budget',
     'kam budget',
     'budget friendly',
+    'not too expensive',
+    'within budget',
+    'kam paise',
+    'negotiable',
     'theek thak',
     'सस्ता',
     'कम बजट',
@@ -100,3 +136,11 @@ export const VAGUE_WORDS = {
     'baad mein',
   ],
 };
+
+// "like Amazon", "Swiggy jaisa", "jaise Flipkart"... are vague design references
+const BRANDS = ['amazon', 'flipkart', 'myntra', 'swiggy', 'zomato', 'uber', 'ola', 'netflix', 'youtube', 'instagram', 'facebook', 'airbnb', 'apple', 'google', 'paytm', 'meesho', 'nykaa'];
+for (const b of BRANDS) {
+  for (const form of [`like ${b}`, `${b} jaisa`, `${b} jaise`, `${b} jaisi`, `jaise ${b}`, `jaisa ${b}`, `jaisi ${b}`, `similar to ${b}`, `same as ${b}`, `${b} like`]) {
+    if (!VAGUE_WORDS.design.includes(form)) VAGUE_WORDS.design.push(form);
+  }
+}

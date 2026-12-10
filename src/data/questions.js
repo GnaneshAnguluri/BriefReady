@@ -21,6 +21,26 @@ export const QUESTIONS = {
       { id: 'flex', en: 'Flexible / No rush', hi: 'लचीला / कोई जल्दी नहीं', hing: 'Flexible / Koi jaldi nahi' },
     ],
   },
+  quantity: {
+    id: 'quantity',
+    missing: {
+      en: 'How many pieces do you need, and how long should each one be?',
+      hi: 'आपको कितने पीस चाहिए, और हर एक कितना लंबा होना चाहिए?',
+      hing: 'Kitne pieces chahiye, aur har ek kitna lamba hona chahiye?',
+    },
+    vague: {
+      en: 'You mentioned "{quote}". How many exactly?',
+      hi: 'आपने "{quote}" कहा। ठीक-ठीक कितने चाहिए?',
+      hing: 'Aapne "{quote}" bola tha. Exact kitne chahiye?',
+    },
+    type: 'single',
+    options: [
+      { id: '1_5', en: '1 to 5', hi: '1 से 5', hing: '1 se 5' },
+      { id: '6_15', en: '6 to 15', hi: '6 से 15', hing: '6 se 15' },
+      { id: '16_30', en: '16 to 30', hi: '16 से 30', hing: '16 se 30' },
+      { id: 'monthly', en: 'Ongoing, every month', hi: 'हर महीने लगातार', hing: 'Har mahine, ongoing' },
+    ],
+  },
   pages: {
     id: 'pages',
     missing: {

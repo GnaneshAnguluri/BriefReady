@@ -74,8 +74,10 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
       value,
       originalValue: value,
       status,
+      originalStatus: status,
       source,
       quote,
+      quotes: quote ? [quote] : [],
     };
     items.push(item);
     states[slot.id] = item;
@@ -84,7 +86,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
   return {
     originalText: original,
     cleanedText,
-    projectType,
+    projectType: { ...projectType, quote: null },
     activeSlots,
     items,
     states,
