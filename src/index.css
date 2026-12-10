@@ -150,7 +150,7 @@ h1, h2, h3, h4 {
   font-weight: 700;
 }
 
-textarea, input[type="text"], input[type="tel"] {
+textarea, input[type="text"], input[type="tel"], input[type="password"] {
   width: 100%;
   font-family: inherit;
   font-size: 14px;

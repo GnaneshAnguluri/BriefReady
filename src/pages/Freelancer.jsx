@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { analyzeMessage } from '../engine/analyze.js';
+import { analyzeWithAI } from '../engine/aiAnalyze.js';
 import { clarity, trafficLight } from '../engine/score.js';
 import { pickQuestions } from '../engine/questions.js';
 import { makeLink } from '../engine/link.js';
@@ -96,6 +97,15 @@ export default function Freelancer() {
   const [items, setItems] = useState(() => analysis.items);
   const [activeSlotId, setActiveSlotId] = useState(null);
 
+  // Smart AI Mode & optional local Gemini API key (BYOK)
+  const [engineMode, setEngineMode] = useState('ai');
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [aiNotice, setAiNotice] = useState(null);
+  const [showKeyBox, setShowKeyBox] = useState(false);
+  const [localApiKey, setLocalApiKey] = useState(() =>
+    typeof localStorage !== 'undefined' ? localStorage.getItem('briefready_gemini_key') || '' : ''
+  );
+
   // Quote-lock manual verification ("Ye client ne bola tha")
   const [quotePromptSlot, setQuotePromptSlot] = useState(null);
   const [manualQuoteInput, setManualQuoteInput] = useState('');
@@ -143,16 +153,58 @@ export default function Freelancer() {
     [items, followUpDetails, extraRequests]
   );
 
-  function handleAnalyze(textToAnalyze = rawInput) {
-    const res = analyzeMessage(textToAnalyze);
-    setAnalysis(res);
-    setItems(res.items);
+  async function handleAnalyze(textToAnalyze = rawInput, forcedMode = engineMode) {
+    setAiNotice(null);
     setActiveSlotId(null);
     setGeneratedLink('');
     setReplyNotice(null);
     setFollowUpDetails([]);
     setExtraRequests([]);
     setQuotePromptSlot(null);
+
+    if (!String(textToAnalyze || '').trim()) {
+      const emptyRes = analyzeMessage('');
+      setAnalysis(emptyRes);
+      setItems(emptyRes.items);
+      return;
+    }
+
+    if (forcedMode === 'ai') {
+      setIsAnalyzing(true);
+      try {
+        const aiRes = await analyzeWithAI(textToAnalyze, { apiKey: localApiKey });
+        setAnalysis(aiRes);
+        setItems(aiRes.items);
+        setAiNotice({ type: 'info', text: 'Analyzed with Smart AI + Quote-Lock verification.' });
+        setIsAnalyzing(false);
+        return;
+      } catch (err) {
+        const fallbackRes = analyzeMessage(textToAnalyze);
+        setAnalysis(fallbackRes);
+        setItems(fallbackRes.items);
+        setAiNotice({
+          type: 'warn',
+          text: `${err.message} Fell back to Fast Rules mode.`,
+        });
+        setIsAnalyzing(false);
+        return;
+      }
+    }
+
+    const res = analyzeMessage(textToAnalyze);
+    setAnalysis(res);
+    setItems(res.items);
+  }
+
+  function handleSaveLocalKey(val) {
+    setLocalApiKey(val);
+    if (typeof localStorage !== 'undefined') {
+      if (val.trim()) {
+        localStorage.setItem('briefready_gemini_key', val.trim());
+      } else {
+        localStorage.removeItem('briefready_gemini_key');
+      }
+    }
   }
 
   function handleEditItem(slotId, newValue) {
@@ -275,14 +327,42 @@ export default function Freelancer() {
               className="chip"
               onClick={() => {
                 setRawInput(s.text);
-                handleAnalyze(s.text);
+                handleAnalyze(s.text, 'rules');
               }}
             >
               {s.label}
             </button>
           ))}
+          <button
+            className={`chip ${showKeyBox || localApiKey ? 'active' : ''}`}
+            onClick={() => setShowKeyBox((v) => !v)}
+            title="Optional local Gemini API key for Smart AI Mode"
+          >
+            ⚙️ {localApiKey ? 'AI Key Saved' : 'AI Key'}
+          </button>
         </div>
       </header>
+
+      {showKeyBox && (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <div className="card-header">
+            <h3 className="card-title">Optional Local Gemini API Key (BYOK)</h3>
+            <button className="btn btn-secondary btn-sm" onClick={() => setShowKeyBox(false)}>
+              Close
+            </button>
+          </div>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+            On Vercel, set <code>GEMINI_API_KEY</code> in Environment Variables. For local testing,
+            you can paste a Gemini API key here (stored only in your browser&apos;s localStorage).
+          </p>
+          <input
+            type="password"
+            value={localApiKey}
+            onChange={(e) => handleSaveLocalKey(e.target.value)}
+            placeholder="AIza..."
+          />
+        </section>
+      )}
 
       <div className="grid-2">
         {/* LEFT COLUMN: Screen 1 — Input, Proof Trail & Link Generator */}
@@ -290,7 +370,23 @@ export default function Freelancer() {
           <section className="card">
             <div className="card-header">
               <h3 className="card-title">1. Paste Client Message</h3>
-              <span className="badge source">{analysis.projectType.label}</span>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`chip ${engineMode === 'ai' ? 'active' : ''}`}
+                  onClick={() => setEngineMode('ai')}
+                >
+                  ✨ Smart AI
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${engineMode === 'rules' ? 'active' : ''}`}
+                  onClick={() => setEngineMode('rules')}
+                >
+                  ⚡ Fast Rules
+                </button>
+                <span className="badge source">{analysis.projectType.label}</span>
+              </div>
             </div>
             <textarea
               rows={5}
@@ -299,19 +395,28 @@ export default function Freelancer() {
               placeholder="Paste client WhatsApp chat or email here..."
             />
             <div className="row-actions">
-              <button className="btn btn-primary" onClick={() => handleAnalyze(rawInput)}>
-                Analyze Message
+              <button
+                className="btn btn-primary"
+                disabled={isAnalyzing}
+                onClick={() => handleAnalyze(rawInput)}
+              >
+                {isAnalyzing ? 'Analyzing with AI...' : 'Analyze Message'}
               </button>
               <button
                 className="btn btn-secondary"
                 onClick={() => {
                   setRawInput('');
-                  handleAnalyze('');
+                  handleAnalyze('', 'rules');
                 }}
               >
                 Clear
               </button>
             </div>
+            {aiNotice && (
+              <div className={`alert ${aiNotice.type === 'warn' ? 'alert-warn' : 'alert-info'}`}>
+                {aiNotice.text}
+              </div>
+            )}
           </section>
 
           <section className="card">

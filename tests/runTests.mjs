@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { analyzeMessage } from '../src/engine/analyze.js';
+import { verifyAndBuildAnalysis } from '../src/engine/aiAnalyze.js';
 import { clarity, trafficLight } from '../src/engine/score.js';
 import { pickQuestions, getActiveFollowUps } from '../src/engine/questions.js';
 import { readLink } from '../src/engine/link.js';
@@ -177,6 +178,22 @@ test('E2E: Link decode, follow-ups, reply build & merge into deliverables', () =
   const deliv = buildDeliverables(merged.items, merged.followUpDetails, merged.extraRequests);
   assert.ok(deliv.confirmedDeliverables.length >= 3);
   assert.equal(deliv.extraApprovals.length, 1);
+});
+
+// AI Guardrail: blocks hallucinated quotes and keeps verified quotes
+test('AI Guardrail: Downgrades unverified AI quotes, keeps verbatim ones', () => {
+  const msg = 'Build a bakery website with online payments by 29th dec';
+  const aiMock = {
+    projectType: 'website',
+    slots: {
+      deadline: { status: 'confirmed', value: '29th Dec', quote: '29th dec' },
+      budget: { status: 'confirmed', value: '₹15,000', quote: '₹15,000' }, // hallucinated!
+    },
+  };
+  const verified = verifyAndBuildAnalysis(msg, aiMock);
+  assert.equal(verified.states.deadline.status, 'confirmed');
+  assert.equal(verified.states.budget.status, 'unclear');
+  assert.equal(verified.states.budget.quote, null);
 });
 
 console.log(`\nAll ${passed} test suites passed!`);

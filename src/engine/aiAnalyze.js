@@ -1,0 +1,151 @@
+import { PROJECT_TYPES, SLOT_MAP } from '../data/slots.js';
+import { cleanEmailText, quoteExists } from './text.js';
+
+const CLIENT_SYSTEM_PROMPT = `You are BriefReady's strict project brief extractor.
+Analyze the client's message (English, Hindi, or Hinglish) and extract ONLY facts explicitly stated.
+Return JSON with:
+{
+  "projectType": "website | app | logo | general",
+  "slots": {
+    "deadline": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "pages": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "features": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "content": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "budget": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "definition_of_done": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "design": { "status": "confirmed | unclear | missing", "value": "", "quote": null },
+    "domain": { "status": "confirmed | unclear | missing", "value": "", "quote": null }
+  }
+}
+Rules:
+- Vague terms (jaldi, asap, modern, simple, sasta, affordable, kuch features) MUST be "unclear".
+- Every "confirmed" or "unclear" quote MUST be an exact verbatim substring from the input message.
+- Never guess or invent missing details.`;
+
+/**
+ * Applies BriefReady's No-Invention Guardrail to raw AI JSON output.
+ * Any "confirmed" slot whose quote does not exist verbatim in originalText is downgraded.
+ */
+export function verifyAndBuildAnalysis(originalText, aiData) {
+  const original = String(originalText || '');
+  const cleanedText = cleanEmailText(original);
+  const ptKey = PROJECT_TYPES[aiData?.projectType] ? aiData.projectType : 'general';
+  const projectType = PROJECT_TYPES[ptKey];
+  const activeSlots = projectType.slotIds.map((id) => SLOT_MAP[id]).filter(Boolean);
+
+  const items = [];
+  const states = {};
+
+  for (const slot of activeSlots) {
+    const raw = aiData?.slots?.[slot.id] || {};
+    const rawStatus = raw.status;
+    const rawQuote = typeof raw.quote === 'string' ? raw.quote.trim() : '';
+    const rawValue = typeof raw.value === 'string' ? raw.value.trim() : '';
+
+    let status = 'missing';
+    let quote = null;
+    let value = '';
+    let source = 'unresolved';
+
+    if (rawStatus === 'confirmed') {
+      if (rawQuote && quoteExists(original, rawQuote)) {
+        status = 'confirmed';
+        quote = rawQuote;
+        value = rawValue || rawQuote;
+        source = 'original';
+      } else if (rawValue) {
+        // AI failed to provide a verbatim quote -> No-Invention rule blocks confirmation
+        status = 'unclear';
+        quote = null;
+        value = rawValue;
+        source = 'original';
+      }
+    } else if (rawStatus === 'unclear') {
+      status = 'unclear';
+      quote = rawQuote && quoteExists(original, rawQuote) ? rawQuote : null;
+      value = rawValue || quote || '';
+      source = quote ? 'original' : 'unresolved';
+    }
+
+    const item = {
+      id: slot.id,
+      label: slot.label,
+      weight: slot.weight,
+      value,
+      originalValue: value,
+      status,
+      source,
+      quote,
+    };
+    items.push(item);
+    states[slot.id] = item;
+  }
+
+  return {
+    originalText: original,
+    cleanedText,
+    projectType,
+    activeSlots,
+    items,
+    states,
+    mode: 'ai',
+  };
+}
+
+/**
+ * Calls either the Vercel /api/analyze proxy or Gemini directly if user supplied a local key.
+ */
+export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
+  const text = String(originalText || '').trim();
+  if (!text) {
+    throw new Error('Please paste a client message first.');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    let aiData;
+    if (apiKey && apiKey.trim()) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+        apiKey.trim()
+      )}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Gemini API error (${res.status}). Check your API key.`);
+      }
+      const data = await res.json();
+      const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawJson) throw new Error('Empty AI response.');
+      aiData = JSON.parse(rawJson);
+    } else {
+      const res = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `AI endpoint unavailable (${res.status}).`);
+      }
+      aiData = data;
+    }
+
+    return verifyAndBuildAnalysis(originalText, aiData);
+  } finally {
+    clearTimeout(timer);
+  }
+}
