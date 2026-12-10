@@ -6,8 +6,8 @@ export const SLOTS = [
     label: 'Deadline',
     weight: 10,
     clear: [
-      /\b\d{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i,
-      /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*\d{1,2}\b/i,
+      /\b\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i,
+      /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*\d{1,2}(?:st|nd|rd|th)?\b/i,
       /\b\d+\s*(?:din|days?|hafte|weeks?|months?|mahine)\b/i,
       /\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/,
       /\bnext\s+(?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i,
@@ -33,7 +33,7 @@ export const SLOTS = [
     label: 'Features',
     weight: 9,
     clear: [
-      /\b(?:contact\s*form|online\s*ordering|payment(?:\s*gateway)?|upi|cod|cash\s*on\s*delivery|login|signup|sign\s*up|authentication|booking|appointment|shopping\s*cart|cart|checkout|search\s*bar|filters?|admin\s*panel|dashboard|live\s*chat|whatsapp\s*(?:button|integration)|photo\s*gallery|blog|google\s*maps?|notifications?|otp)\b/i,
+      /\b(?:contact\s*form|online\s*ordering|order\s*online|sell\s+(?:my\s+|our\s+)?(?:products?|items?|goods?)\s+online|(?:online\s+)?payments?(?:\s*gateway)?|upi|cod|cash\s*on\s*delivery|login|signup|sign\s*up|authentication|booking|appointment|shopping\s*cart|cart|checkout|search\s*bar|filters?|admin\s*panel|dashboard|live\s*chat|whatsapp\s*(?:button|integration)|photo\s*gallery|blog|google\s*maps?|notifications?|otp)\b/i,
     ],
     vague: VAGUE_WORDS.features,
     deliverableTemplate: (val) => `Features: ${val}`,
