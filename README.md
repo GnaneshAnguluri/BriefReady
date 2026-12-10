@@ -1,0 +1,41 @@
+# BriefReady
+
+**Don't guess the brief. Clarify it.**
+
+BriefReady is a zero-backend React + Vite web app that helps freelancers turn vague client messages (English, Hindi, or Hinglish) into verified, quote-locked project briefs and deliverables checklists.
+
+## What the judge sees (central workflow)
+1. **Paste** a vague request (or click an example) and press **Create brief**.
+2. The brief splits into **Confirmed requirements** (each with the client's exact words as evidence), **Unclear wording** (with why it is unclear) and **Missing decisions** (never filled with a guess).
+3. The **original request is quoted** word for word, with confirmed and unclear words highlighted.
+4. A **Deliverables checklist** and **Questions for the client** (with answer options, rewordable) are generated.
+5. Everything is **editable**. Any edit not backed by the client's words is labelled *Your assumption, not confirmed*.
+6. **Copy brief** copies everything (original request, sections, checklist, questions). **Download .md** saves it.
+
+## What makes it a working product
+- **Live analysis**: the brief, score and questions update as you type. Your own edits are kept when the request changes.
+- **Robust detection**: dates (20 Dec, 20th December, 20/12), durations (within 2 hours, 2-3 weeks, ek hafte mein, kal tak, before Diwali), budgets with typos and Indian units (10rupess, 15k, 1.5 lakh, 10 hazar), Hinglish phrasing.
+- **Project types**: Website, Mobile App, Logo & Branding, Social Media, Video, Content Writing (earliest mention wins).
+- **Risk checks**: flags unrealistic inputs (a website in 2 hours, a ₹10 budget, "like Amazon") so they are confirmed before agreeing.
+- **Auto-save**: the brief survives a page refresh (stored on this device only).
+- **Tested**: `npm test` runs 20 suites, including 41 realistic client messages.
+
+## Key Features
+- **No-Invention Detection & Proof Trail**: Every `Confirmed` item requires an exact quote verified in the original client message. Clicking any brief item highlights its source quote in the original message.
+- **Weighted Clarity Score & Traffic Light**: Calculates the weighted share of confirmed key decisions (`<40%` Red, `40-74%` Yellow, `75%+` Green).
+- **Editable Brief with Quote-Lock**: Editing a brief item with unsupported words automatically flags it as an `Assumption` so guesses never look like client-approved facts. Includes *"Ye client ne bola tha"* to manually verify a quote from the original text.
+- **Trilingual Client Clarification Link (`#form=...`)**: Generates a compact hash-based URL (no server needed) for only the missing/unclear items in **English**, **Hindi (Devanagari)**, or **Hinglish**, with dynamic follow-up questions and optional Web Speech API voice input.
+- **WhatsApp & SMS Share + Reply Merge**: Clients send a prefilled WhatsApp/SMS reply containing a `[BR:...]` code line. Freelancers paste it back to auto-update the brief, score, and deliverables checklist.
+- **1-Click Copy Brief**: Copies a clean plain-text brief and deliverables checklist.
+
+## Run Locally
+```bash
+npm install
+npm run dev
+```
+
+## Run Tests & Build
+```bash
+npm test
+npm run build
+```

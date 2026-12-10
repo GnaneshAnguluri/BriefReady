@@ -1,0 +1,921 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { analyzeMessage } from '../engine/analyze.js';
+import { clarity, trafficLight } from '../engine/score.js';
+import { pickQuestions, buildQuestionList } from '../engine/questions.js';
+import { makeLink } from '../engine/link.js';
+import { stillSupported, quoteExists } from '../engine/text.js';
+import { mergeReplyIntoBrief, buildDeliverables, waUrl } from '../engine/reply.js';
+import { formatBrief, formatQuestionsMessage } from '../engine/format.js';
+import { findRisks } from '../engine/risks.js';
+import { UNCLEAR_HINTS, MISSING_HINTS, VERDICT } from '../data/hints.js';
+import { copyText } from '../utils/clipboard.js';
+
+const SAMPLES = [
+  { label: 'Vague website', text: 'Build a modern website quickly.' },
+  { label: 'Bakery order', text: 'Bakery website, online ordering, by 20 Dec, cousin will send photos' },
+  { label: 'Hinglish', text: 'Bhai ek simple sa website chahiye, jaldi, Amazon jaisa' },
+  {
+    label: 'Email',
+    text: `Subject: New Website Inquiry\nHi Team,\n\nWe need a website for our dental clinic with Home, About, Contact pages and a contact form. Budget is Rs 15,000. Launch by 25 Nov.\n\nThanks & Regards,\nDr. Sharma\nSent from my iPhone`,
+  },
+  { label: 'Instagram', text: 'Need 10 instagram posts for my cafe every month, budget 5k, need them by next week' },
+  { label: 'Logo', text: 'Need a minimalist logo for my coffee brand within 1 week. Budget Rs 5000.' },
+];
+
+const LANGS = [
+  { id: 'en', label: 'English' },
+  { id: 'hi', label: 'हिंदी' },
+  { id: 'hing', label: 'Hinglish' },
+];
+
+const STORE_KEY = 'briefready-enhanced:v2';
+const quotesOf = (it) => (it.quotes?.length ? it.quotes : it.quote ? [it.quote] : []);
+
+function loadSaved() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Re-analysis keeps the freelancer's work where it still applies: an item is kept
+ * if the client answered it, or if the request still says the same thing about it.
+ */
+function carryOver(prevItems, nextItems) {
+  const prev = Object.fromEntries(prevItems.map((it) => [it.id, it]));
+  return nextItems.map((it) => {
+    const old = prev[it.id];
+    if (!old) return it;
+    if (old.source === 'client') return old;
+    const sameDetection = old.originalStatus === it.status && (old.originalValue || '') === (it.value || '');
+    return sameDetection ? old : it;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Small presentational pieces                                         */
+/* ------------------------------------------------------------------ */
+
+function ScoreRing({ score, light }) {
+  const r = 28;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className={`ring ring-${light}`} aria-label={`Clarity ${score} percent`}>
+      <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true">
+        <circle cx="36" cy="36" r={r} className="ring-track" />
+        <circle
+          cx="36"
+          cy="36"
+          r={r}
+          className="ring-value"
+          strokeDasharray={c}
+          strokeDashoffset={c - (c * score) / 100}
+        />
+      </svg>
+      <span className="ring-label">{score}%</span>
+    </div>
+  );
+}
+
+function StatusBadge({ item }) {
+  if (item.status === 'confirmed') {
+    return (
+      <span className="badge b-confirmed">
+        {item.source === 'client' ? '✓ Client answered' : '✓ Client said this'}
+      </span>
+    );
+  }
+  if (item.status === 'assumption') {
+    return <span className="badge b-assumption">Your assumption, not confirmed</span>;
+  }
+  if (item.status === 'unclear') return <span className="badge b-unclear">Unclear</span>;
+  return <span className="badge b-missing">Not stated</span>;
+}
+
+function SectionHead({ tone, icon, title, count, hint }) {
+  return (
+    <div className={`section-head tone-${tone}`}>
+      <span className="section-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="section-titles">
+        <h3>
+          {title} {count !== null && count !== undefined && <span className="count">{count}</span>}
+        </h3>
+        {hint && <p>{hint}</p>}
+      </div>
+    </div>
+  );
+}
+
+function HighlightedMessage({ text, items, projectQuote, activeId, onPick }) {
+  const spans = useMemo(() => {
+    const list = [];
+    const lower = text.toLowerCase();
+    const add = (quote, tone, id) => {
+      if (!quote) return;
+      const idx = lower.indexOf(quote.toLowerCase());
+      if (idx !== -1) list.push({ start: idx, end: idx + quote.length, tone, id });
+    };
+    add(projectQuote, 'confirmed', '__project');
+    for (const it of items) {
+      if (it.source !== 'original') continue;
+      if (!['confirmed', 'unclear', 'assumption'].includes(it.status)) continue;
+      const tone = it.originalStatus === 'unclear' ? 'unclear' : 'confirmed';
+      for (const qt of quotesOf(it)) add(qt, tone, it.id);
+    }
+    list.sort((a, b) => a.start - b.start);
+    const clean = [];
+    let lastEnd = 0;
+    for (const s of list) {
+      if (s.start >= lastEnd) {
+        clean.push(s);
+        lastEnd = s.end;
+      }
+    }
+    return clean;
+  }, [text, items, projectQuote]);
+
+  if (!text.trim()) {
+    return <p className="muted small">The client's message will appear here, quoted word for word.</p>;
+  }
+
+  const parts = [];
+  let cursor = 0;
+  spans.forEach((s, i) => {
+    if (s.start > cursor) parts.push(<span key={`t${i}`}>{text.slice(cursor, s.start)}</span>);
+    parts.push(
+      <mark
+        key={`m${i}`}
+        className={`hl hl-${s.tone} ${activeId === s.id ? 'hl-active' : ''}`}
+        onClick={() => s.id !== '__project' && onPick(s.id)}
+        title={s.tone === 'unclear' ? 'Unclear wording: click to see the item' : 'Confirmed: click to see the item'}
+      >
+        {text.slice(s.start, s.end)}
+      </mark>
+    );
+    cursor = s.end;
+  });
+  if (cursor < text.length) parts.push(<span key="tail">{text.slice(cursor)}</span>);
+  return <blockquote className="quote-box">{parts}</blockquote>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Brief item card                                                     */
+/* ------------------------------------------------------------------ */
+
+function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, originalText }) {
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [phrase, setPhrase] = useState('');
+  const [error, setError] = useState('');
+  const quotes = quotesOf(item);
+  const edited = item.value !== item.originalValue || item.status !== item.originalStatus;
+
+  const placeholder =
+    item.bucket === 'unclear'
+      ? 'Leave as is, or type the client’s clarified answer…'
+      : item.bucket === 'missing'
+        ? 'Not stated by client. Typing here records your assumption.'
+        : `${item.label}…`;
+
+  function submitVerify() {
+    const p = phrase.trim();
+    if (!p) return setError('Paste the exact words from the client’s message.');
+    if (!quoteExists(originalText, p)) {
+      return setError('Those words are not in the client’s message, so this can’t be confirmed.');
+    }
+    onVerify(item.id, p);
+    setVerifyOpen(false);
+    setPhrase('');
+    setError('');
+  }
+
+  return (
+    <div
+      id={`item-${item.id}`}
+      className={`item item-${item.status} ${active ? 'item-active' : ''}`}
+      onClick={() => onSelect(item.id)}
+    >
+      <div className="item-top">
+        <label className="item-label" htmlFor={`in-${item.id}`}>
+          {item.label}
+        </label>
+        <StatusBadge item={item} />
+      </div>
+
+      {item.bucket === 'unclear' && item.status !== 'confirmed' && (
+        <p className="item-note">
+          Client wrote <q className="q-chip q-unclear">{quotes[0]}</q>. {UNCLEAR_HINTS[item.id]}
+        </p>
+      )}
+      {item.bucket === 'missing' && item.status !== 'confirmed' && (
+        <p className="item-note">{MISSING_HINTS[item.id]}</p>
+      )}
+
+      <input
+        id={`in-${item.id}`}
+        type="text"
+        value={item.bucket === 'unclear' && item.status === 'unclear' ? '' : item.value}
+        onChange={(e) => onEdit(item.id, e.target.value)}
+        placeholder={placeholder}
+        className={item.status === 'assumption' ? 'input-assumption' : ''}
+      />
+
+      {item.status === 'confirmed' && item.source === 'original' && quotes.length > 0 && (
+        <p className="evidence">
+          Evidence:{' '}
+          {quotes.map((qt) => (
+            <q key={qt} className="q-chip q-confirmed">
+              {qt}
+            </q>
+          ))}
+        </p>
+      )}
+      {item.status === 'confirmed' && item.source === 'client' && (
+        <p className="evidence">Evidence: the client chose this in the clarification form.</p>
+      )}
+      {item.status === 'assumption' && (
+        <p className="warn-line">
+          ⚠ Not in the client’s message. Kept as an assumption (and not counted in the clarity score) until the client
+          confirms it.
+        </p>
+      )}
+
+      <div className="item-actions" onClick={(e) => e.stopPropagation()}>
+        {edited && (
+          <button type="button" className="link-btn" onClick={() => onReset(item.id)}>
+            ↺ Undo edit
+          </button>
+        )}
+        {item.status !== 'confirmed' && (
+          <button type="button" className="link-btn" onClick={() => setVerifyOpen((v) => !v)}>
+            {verifyOpen ? 'Cancel' : 'The client did say this →'}
+          </button>
+        )}
+      </div>
+
+      {verifyOpen && (
+        <div className="verify" onClick={(e) => e.stopPropagation()}>
+          <p className="small muted">
+            Paste the exact words from the client’s message. BriefReady checks they are really there.
+          </p>
+          <div className="verify-row">
+            <input
+              type="text"
+              value={phrase}
+              autoFocus
+              onChange={(e) => setPhrase(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submitVerify()}
+              placeholder="e.g. by 20 Dec"
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={submitVerify}>
+              Check &amp; confirm
+            </button>
+          </div>
+          {error && <p className="error-line">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
+
+export default function Freelancer() {
+  const saved = useRef(loadSaved()).current;
+  const startText = saved?.originalText ?? SAMPLES[0].text;
+
+  const [rawInput, setRawInput] = useState(saved?.rawInput ?? startText);
+  const [analysis, setAnalysis] = useState(() => analyzeMessage(startText));
+  const [items, setItems] = useState(() => saved?.items ?? analysis.items);
+  const [activeId, setActiveId] = useState(null);
+
+  const [questionEdits, setQuestionEdits] = useState(saved?.questionEdits ?? {});
+  const [lang, setLang] = useState('en');
+  const [phone, setPhone] = useState(saved?.phone ?? '');
+  const [link, setLink] = useState('');
+  const [linkOpen, setLinkOpen] = useState(false);
+
+  const [replyInput, setReplyInput] = useState('');
+  const [replyNotice, setReplyNotice] = useState(null);
+  const [followUpDetails, setFollowUpDetails] = useState(saved?.followUpDetails ?? []);
+  const [extraRequests, setExtraRequests] = useState(saved?.extraRequests ?? []);
+
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef(null);
+
+  function notify(msg) {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2400);
+  }
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  /* ---------- live analysis while typing (debounced) ---------- */
+  useEffect(() => {
+    if (rawInput === analysis.originalText) return undefined;
+    const t = setTimeout(() => applyAnalysis(rawInput, true), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawInput]);
+
+  /* ---------- auto-save on this device ---------- */
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORE_KEY,
+        JSON.stringify({ rawInput, originalText: analysis.originalText, items, questionEdits, followUpDetails, extraRequests, phone })
+      );
+    } catch {
+      /* storage unavailable: the app still works without it */
+    }
+  }, [rawInput, analysis.originalText, items, questionEdits, followUpDetails, extraRequests, phone]);
+
+  /* ---------- derived ---------- */
+  const statesMap = useMemo(() => Object.fromEntries(items.map((it) => [it.id, it])), [items]);
+  const score = useMemo(() => clarity(analysis.activeSlots, statesMap), [analysis.activeSlots, statesMap]);
+  const light = trafficLight(score);
+
+  const groups = useMemo(
+    () => ({
+      confirmed: items.filter((it) => it.bucket === 'confirmed'),
+      unclear: items.filter((it) => it.bucket === 'unclear'),
+      missing: items.filter((it) => it.bucket === 'missing'),
+    }),
+    [items]
+  );
+  const assumptionCount = items.filter((it) => it.status === 'assumption').length;
+
+  const picked = useMemo(
+    () => pickQuestions(analysis.activeSlots, statesMap, 10),
+    [analysis.activeSlots, statesMap]
+  );
+  const questions = useMemo(() => buildQuestionList(picked, 'en', questionEdits), [picked, questionEdits]);
+
+  const deliverables = useMemo(
+    () => buildDeliverables(items, followUpDetails, extraRequests),
+    [items, followUpDetails, extraRequests]
+  );
+  const risks = useMemo(() => findRisks(analysis.projectType, items), [analysis.projectType, items]);
+
+  const hasMessage = analysis.originalText.trim().length > 0;
+  const pq = analysis.projectType.quote;
+  const confirmedCount = items.filter((i) => i.status === 'confirmed').length;
+
+  /* ---------- actions ---------- */
+  function applyAnalysis(text, keepEdits) {
+    const res = analyzeMessage(text);
+    setAnalysis(res);
+    setItems((prev) => (keepEdits ? carryOver(prev, res.items) : res.items));
+    setLink('');
+    if (!keepEdits) {
+      setActiveId(null);
+      setLinkOpen(false);
+      setReplyNotice(null);
+      setReplyInput('');
+      setFollowUpDetails([]);
+      setExtraRequests([]);
+      setQuestionEdits({});
+    }
+  }
+
+  function loadText(text) {
+    setRawInput(text);
+    applyAnalysis(text, false);
+  }
+
+  function editItem(id, newValue) {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        if (!newValue.trim()) {
+          return { ...it, value: it.originalStatus === 'unclear' ? it.originalValue : '', status: it.originalStatus };
+        }
+        const qs = quotesOf(it);
+        const supported =
+          it.source !== 'unresolved' && qs.length > 0 && stillSupported(it.originalValue, newValue, qs.join(' '));
+        if (supported && it.originalStatus === 'confirmed') return { ...it, value: newValue, status: 'confirmed' };
+        return { ...it, value: newValue, status: 'assumption' };
+      })
+    );
+  }
+
+  function resetItem(id) {
+    setItems((prev) =>
+      prev.map((it) => (it.id === id ? { ...it, value: it.originalValue, status: it.originalStatus } : it))
+    );
+  }
+
+  function verifyQuote(id, phrase) {
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === id
+          ? {
+              ...it,
+              value: phrase,
+              originalValue: phrase,
+              status: 'confirmed',
+              originalStatus: 'confirmed',
+              bucket: 'confirmed',
+              source: 'original',
+              quote: phrase,
+              quotes: [phrase],
+            }
+          : it
+      )
+    );
+    notify('Confirmed: the words were found in the client’s message');
+  }
+
+  function mergeReply() {
+    const res = mergeReplyIntoBrief(items, replyInput);
+    if (res.error) {
+      setReplyNotice({ type: 'warn', text: res.error });
+      return;
+    }
+    const before = items.filter((it) => it.status === 'confirmed').length;
+    const after = res.items.filter((it) => it.status === 'confirmed').length;
+    setItems(res.items);
+    setFollowUpDetails(res.followUpDetails);
+    setExtraRequests(res.extraRequests);
+    setReplyNotice({
+      type: res.isFallback ? 'warn' : 'ok',
+      text: res.isFallback
+        ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
+        : `Reply merged: ${after - before} item(s) moved to Confirmed${
+            res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
+          }.`,
+    });
+  }
+
+  async function copy(text, msg) {
+    const ok = await copyText(text);
+    notify(ok ? msg : 'Copy failed. Select the text and copy it manually.');
+  }
+
+  const briefArgs = {
+    projectType: analysis.projectType,
+    originalText: analysis.originalText,
+    score,
+    light,
+    items,
+    deliverables,
+    questions,
+    risks,
+  };
+
+  function downloadMarkdown() {
+    const blob = new Blob([formatBrief({ ...briefArgs, markdown: true })], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'project-brief.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function generateLink() {
+    const quotes = Object.fromEntries(
+      picked.filter((p) => p.reason === 'unclear' && p.quote).map((p) => [p.id, p.quote])
+    );
+    setLink(makeLink(picked.map((p) => p.id), lang, phone, quotes));
+  }
+
+  function selectItem(id) {
+    setActiveId(id);
+    const el = document.getElementById(`item-${id}`);
+    if (el && !el.contains(document.activeElement)) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  const sharedCardProps = {
+    onSelect: setActiveId,
+    onEdit: editItem,
+    onReset: resetItem,
+    onVerify: verifyQuote,
+    originalText: analysis.originalText,
+  };
+
+  /* ---------- render ---------- */
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">BR</div>
+          <div>
+            <h1>BriefReady</h1>
+            <p className="brand-sub">Turn a vague client request into a clear brief. Nothing guessed.</p>
+          </div>
+        </div>
+        <ol className="steps" aria-label="How it works">
+          <li><span>1</span>Paste the request</li>
+          <li><span>2</span>Review &amp; edit the brief</li>
+          <li><span>3</span>Ask the client, then copy</li>
+        </ol>
+      </header>
+
+      <main className="layout">
+        {/* ---------------- LEFT ---------------- */}
+        <aside className="left">
+          <section className="card">
+            <div className="card-head">
+              <h2>Client request</h2>
+              {hasMessage && <span className="pill">{analysis.projectType.label}</span>}
+            </div>
+            <textarea
+              rows={6}
+              value={rawInput}
+              onChange={(e) => setRawInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) applyAnalysis(rawInput, true);
+              }}
+              placeholder="Paste the client’s WhatsApp message or email here…"
+              aria-label="Client request"
+            />
+            <div className="input-foot">
+              <span className="small muted">{rawInput.length} characters</span>
+              <span className="live">
+                <i aria-hidden="true" /> Brief updates as you type
+              </span>
+            </div>
+            <div className="row">
+              <button className="btn btn-primary" onClick={() => applyAnalysis(rawInput, false)} disabled={!rawInput.trim()}>
+                Create fresh brief
+              </button>
+              <button className="btn btn-ghost" onClick={() => loadText('')}>
+                Clear
+              </button>
+            </div>
+            <div className="samples">
+              <span className="small muted">Try an example:</span>
+              {SAMPLES.map((s) => (
+                <button key={s.label} className="chip" onClick={() => loadText(s.text)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>Original request (quoted)</h2>
+            </div>
+            <HighlightedMessage
+              text={analysis.originalText}
+              items={items}
+              projectQuote={pq}
+              activeId={activeId}
+              onPick={selectItem}
+            />
+            {hasMessage && (
+              <div className="legend">
+                <span><i className="dot dot-confirmed" /> Confirmed</span>
+                <span><i className="dot dot-unclear" /> Unclear</span>
+                <span className="muted">Click a highlight to jump to its item</span>
+              </div>
+            )}
+          </section>
+        </aside>
+
+        {/* ---------------- RIGHT ---------------- */}
+        <div className="right">
+          {!hasMessage ? (
+            <section className="card empty">
+              <div className="empty-icon">📝</div>
+              <h2>Your brief will appear here</h2>
+              <p className="muted">
+                Paste a client message on the left, or try an example. BriefReady splits it into what the client
+                confirmed, what is unclear, and what is missing.
+              </p>
+            </section>
+          ) : (
+            <>
+              {/* Summary */}
+              <section className={`card summary s-${light}`}>
+                <div className="summary-main">
+                  <ScoreRing score={score} light={light} />
+                  <div className="summary-text">
+                    <h2>{VERDICT[light]}</h2>
+                    <p className="small muted">
+                      {confirmedCount} of {items.length} key decisions confirmed by the client. Your own entries don’t
+                      raise the score until the client confirms them.
+                    </p>
+                    <div className="counts">
+                      <span className="badge b-confirmed">{confirmedCount + (pq ? 1 : 0)} confirmed</span>
+                      <span className="badge b-unclear">{items.filter((i) => i.status === 'unclear').length} unclear</span>
+                      <span className="badge b-missing">{items.filter((i) => i.status === 'missing').length} missing</span>
+                      {assumptionCount > 0 && <span className="badge b-assumption">{assumptionCount} assumption</span>}
+                    </div>
+                  </div>
+                  <div className="summary-actions">
+                    <button className="btn btn-primary" onClick={() => copy(formatBrief(briefArgs), 'Full brief copied')}>
+                      Copy brief
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        downloadMarkdown();
+                        notify('Downloaded project-brief.md');
+                      }}
+                    >
+                      Download .md
+                    </button>
+                  </div>
+                </div>
+
+                {risks.length > 0 && (
+                  <div className="risks" role="alert">
+                    <strong>Check before agreeing</strong>
+                    <ul>
+                      {risks.map((r) => (
+                        <li key={r.id}>{r.text}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+
+              {/* Confirmed */}
+              <section className="card">
+                <SectionHead
+                  tone="confirmed"
+                  icon="✓"
+                  title="Confirmed requirements"
+                  count={groups.confirmed.length + (pq ? 1 : 0)}
+                  hint="Only things the client actually wrote. Each one shows its evidence."
+                />
+                {pq && (
+                  <div className="item item-confirmed item-static">
+                    <div className="item-top">
+                      <span className="item-label">Project type</span>
+                      <span className="badge b-confirmed">✓ Client said this</span>
+                    </div>
+                    <div className="static-value">{analysis.projectType.label}</div>
+                    <p className="evidence">
+                      Evidence: <q className="q-chip q-confirmed">{pq}</q>
+                    </p>
+                  </div>
+                )}
+                {groups.confirmed.map((it) => (
+                  <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
+                ))}
+                {groups.confirmed.length === 0 && !pq && (
+                  <p className="empty-line">Nothing is confirmed yet. The client’s message is too vague.</p>
+                )}
+              </section>
+
+              {/* Unclear */}
+              {groups.unclear.length > 0 && (
+                <section className="card">
+                  <SectionHead
+                    tone="unclear"
+                    icon="?"
+                    title="Unclear wording"
+                    count={groups.unclear.length}
+                    hint="The client said something, but it can mean different things."
+                  />
+                  {groups.unclear.map((it) => (
+                    <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
+                  ))}
+                </section>
+              )}
+
+              {/* Missing */}
+              {groups.missing.length > 0 && (
+                <section className="card">
+                  <SectionHead
+                    tone="missing"
+                    icon="!"
+                    title="Missing decisions"
+                    count={groups.missing.length}
+                    hint="Not mentioned at all. These are never filled in with a guess."
+                  />
+                  {groups.missing.map((it) => (
+                    <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
+                  ))}
+                </section>
+              )}
+
+              {/* Deliverables */}
+              <section className="card">
+                <SectionHead
+                  tone="neutral"
+                  icon="☑"
+                  title="Deliverables checklist"
+                  count={
+                    deliverables.confirmedDeliverables.length +
+                    deliverables.pendingItems.length +
+                    deliverables.extraApprovals.length +
+                    (pq ? 1 : 0)
+                  }
+                  hint="Ticked = agreed by the client. Empty = waiting for an answer."
+                />
+                <ul className="checklist">
+                  {pq && (
+                    <li className="ck-done">
+                      <span className="ck-box">✓</span>
+                      <span>{analysis.projectType.label}</span>
+                    </li>
+                  )}
+                  {deliverables.confirmedDeliverables.map((d) => (
+                    <li key={d.id} className="ck-done">
+                      <span className="ck-box">✓</span>
+                      <span>{d.text}</span>
+                      <span className="ck-src">{d.source === 'client' ? 'from reply' : 'from request'}</span>
+                    </li>
+                  ))}
+                  {deliverables.pendingItems.map((p) => (
+                    <li key={p.id} className="ck-open">
+                      <span className="ck-box" />
+                      <span>{p.label}</span>
+                      <span className={`ck-src ${p.status === 'assumption' ? 'ck-assume' : ''}`}>
+                        {p.status === 'assumption' ? 'assumption, confirm first' : 'waiting for client'}
+                      </span>
+                    </li>
+                  ))}
+                  {deliverables.extraApprovals.map((e) => (
+                    <li key={e.id} className="ck-extra">
+                      <span className="ck-box">+</span>
+                      <span>{e.text}</span>
+                      <span className="ck-src ck-assume">extra request, needs approval</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              {/* Questions */}
+              <section className="card">
+                <SectionHead
+                  tone="primary"
+                  icon="✉"
+                  title="Questions for the client"
+                  count={questions.length}
+                  hint="Generated from the unclear and missing items. Click any question to reword it."
+                />
+                {questions.length === 0 ? (
+                  <p className="empty-line ok">All key decisions are confirmed. No questions needed.</p>
+                ) : (
+                  <>
+                    <ol className="questions">
+                      {questions.map((q) => (
+                        <li key={q.id}>
+                          <div className="q-top">
+                            <span className={`prio prio-${q.priority}`}>
+                              {q.priority === 'must' ? 'Must answer' : 'Good to know'}
+                            </span>
+                            <span className="small muted">{q.label}</span>
+                            {questionEdits[q.id] !== undefined && (
+                              <button
+                                type="button"
+                                className="link-btn"
+                                onClick={() =>
+                                  setQuestionEdits((prev) => {
+                                    const n = { ...prev };
+                                    delete n[q.id];
+                                    return n;
+                                  })
+                                }
+                              >
+                                ↺ Reset
+                              </button>
+                            )}
+                          </div>
+                          <textarea
+                            className="q-text"
+                            rows={1}
+                            value={q.text}
+                            aria-label={`Question about ${q.label}`}
+                            onChange={(e) => setQuestionEdits((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                          />
+                          <div className="q-options">
+                            {q.options.map((o) => (
+                              <span key={o} className="opt">
+                                {o}
+                              </span>
+                            ))}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                    <div className="row">
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => copy(formatQuestionsMessage(questions), 'Questions copied, paste them in WhatsApp or email')}
+                      >
+                        Copy questions
+                      </button>
+                      <a
+                        className="btn btn-wa"
+                        href={waUrl('', formatQuestionsMessage(questions))}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Send on WhatsApp
+                      </a>
+                      <button className="btn btn-ghost" onClick={() => setLinkOpen((v) => !v)}>
+                        {linkOpen ? 'Hide tap-to-answer form' : 'Or send a tap-to-answer form'}
+                      </button>
+                    </div>
+
+                    {linkOpen && (
+                      <div className="panel">
+                        <p className="small muted">
+                          The client gets a one-minute form with only these questions, then sends the answers back to
+                          you on WhatsApp. No login or server needed.
+                        </p>
+                        <div className="field">
+                          <span className="field-label">Form language</span>
+                          <div className="seg">
+                            {LANGS.map((l) => (
+                              <button
+                                key={l.id}
+                                type="button"
+                                className={lang === l.id ? 'on' : ''}
+                                onClick={() => {
+                                  setLang(l.id);
+                                  setLink('');
+                                }}
+                              >
+                                {l.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <label className="field">
+                          <span className="field-label">Your WhatsApp number (optional, with country code)</span>
+                          <input
+                            type="tel"
+                            value={phone}
+                            onChange={(e) => {
+                              setPhone(e.target.value);
+                              setLink('');
+                            }}
+                            placeholder="91XXXXXXXXXX"
+                          />
+                        </label>
+                        <button className="btn btn-primary btn-sm" onClick={generateLink}>
+                          Create form link
+                        </button>
+                        {link && (
+                          <div className="link-box">
+                            <code>{link}</code>
+                            <div className="row">
+                              <button className="btn btn-ghost btn-sm" onClick={() => copy(link, 'Form link copied')}>
+                                Copy link
+                              </button>
+                              <a className="btn btn-ghost btn-sm" href={link} target="_blank" rel="noreferrer">
+                                Preview form ↗
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+
+              {/* Reply */}
+              <section className="card">
+                <SectionHead
+                  tone="neutral"
+                  icon="↩"
+                  title="Client replied? Update the brief"
+                  count={null}
+                  hint="Paste the reply from the form. Answered items move to Confirmed and the score updates."
+                />
+                <textarea
+                  rows={3}
+                  value={replyInput}
+                  onChange={(e) => setReplyInput(e.target.value)}
+                  placeholder="Paste the client’s reply here (it ends with a [BR:…] line)…"
+                  aria-label="Client reply"
+                />
+                <div className="row">
+                  <button className="btn btn-primary" onClick={mergeReply} disabled={!replyInput.trim()}>
+                    Update brief
+                  </button>
+                </div>
+                {replyNotice && <div className={`notice notice-${replyNotice.type}`}>{replyNotice.text}</div>}
+              </section>
+            </>
+          )}
+        </div>
+      </main>
+
+      <footer className="foot small muted">
+        Runs entirely in your browser and saves on this device only. Nothing you paste leaves this device.
+      </footer>
+
+      <div className={`toast ${toast ? 'show' : ''}`} role="status" aria-live="polite">
+        {toast}
+      </div>
+    </div>
+  );
+}
