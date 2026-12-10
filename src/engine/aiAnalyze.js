@@ -109,29 +109,47 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
   try {
     let aiData;
     if (apiKey && apiKey.trim()) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        apiKey.trim()
-      )}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`Gemini API error (${res.status}). Check your API key.`);
+      const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+      let lastStatus = 502;
+      let lastMsg = 'Check your API key.';
+
+      for (const model of models) {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          apiKey.trim()
+        )}`;
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
+            contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: 'application/json',
+            },
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawJson) throw new Error('Empty AI response.');
+          aiData = JSON.parse(rawJson);
+          break;
+        }
+        lastStatus = res.status;
+        const errText = await res.text().catch(() => '');
+        try {
+          lastMsg = JSON.parse(errText)?.error?.message || lastMsg;
+        } catch {
+          if (errText) lastMsg = errText.slice(0, 160);
+        }
+        if (res.status !== 404) break;
       }
-      const data = await res.json();
-      const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawJson) throw new Error('Empty AI response.');
-      aiData = JSON.parse(rawJson);
+
+      if (!aiData) {
+        throw new Error(`Gemini API error (${lastStatus}): ${lastMsg}`);
+      }
     } else {
       const res = await fetch('/api/analyze', {
         method: 'POST',

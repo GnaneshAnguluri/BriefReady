@@ -41,6 +41,8 @@ Return ONLY valid JSON matching:
   }
 }`;
 
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -59,36 +61,52 @@ export default async function handler(req, res) {
   }
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+    let lastStatus = 502;
+    let lastMsg = 'Gemini API request failed.';
 
-    if (!response.ok) {
-      const errBody = await response.text();
-      return res.status(502).json({
-        error: `Gemini API error (${response.status})`,
-        detail: errBody.slice(0, 300),
+    for (const model of GEMINI_MODELS) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        apiKey.trim()
+      )}`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
       });
+
+      if (response.ok) {
+        const data = await response.json();
+        const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawJson) {
+          return res.status(502).json({ error: 'Empty response from Gemini API.' });
+        }
+        const parsed = JSON.parse(rawJson);
+        return res.status(200).json(parsed);
+      }
+
+      lastStatus = response.status;
+      const errBody = await response.text();
+      try {
+        const parsedErr = JSON.parse(errBody);
+        lastMsg = parsedErr?.error?.message || lastMsg;
+      } catch {
+        lastMsg = errBody.slice(0, 200) || lastMsg;
+      }
+
+      // Only retry with fallback model on 404 (model not found)
+      if (response.status !== 404) break;
     }
 
-    const data = await response.json();
-    const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawJson) {
-      return res.status(502).json({ error: 'Empty response from Gemini API.' });
-    }
-
-    const parsed = JSON.parse(rawJson);
-    return res.status(200).json(parsed);
+    return res.status(502).json({
+      error: `Gemini API error (${lastStatus}): ${lastMsg}`,
+    });
   } catch (err) {
     return res.status(500).json({
       error: err?.message || 'Unexpected error calling AI analyzer.',
