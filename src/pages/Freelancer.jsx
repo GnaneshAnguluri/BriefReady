@@ -5,7 +5,7 @@ import { clarity, trafficLight } from '../engine/score.js';
 import { pickQuestions, buildQuestionList } from '../engine/questions.js';
 import { makeLink } from '../engine/link.js';
 import { stillSupported, quoteExists } from '../engine/text.js';
-import { mergeReplyIntoBrief, mergeAIExtractedReply, parseReply, buildDeliverables, waUrl } from '../engine/reply.js';
+import { mergeReplyIntoBrief, mergeAIExtractedReply, parseReply, buildDeliverables, waUrl, smsUrl } from '../engine/reply.js';
 import { formatBrief, formatQuestionsMessage, formatClientScope } from '../engine/format.js';
 import { findRisks } from '../engine/risks.js';
 import { UNCLEAR_HINTS, MISSING_HINTS, VERDICT } from '../data/hints.js';
@@ -1050,6 +1050,12 @@ export default function Freelancer() {
                         rel="noreferrer"
                       >
                         Send on WhatsApp
+                      </a>
+                      <a
+                        className="btn btn-sms"
+                        href={smsUrl('', formatQuestionsMessage(questions))}
+                      >
+                        Send on SMS
                       </a>
                       <button className="btn btn-ghost" onClick={() => setLinkOpen((v) => !v)}>
                         {linkOpen ? 'Hide tap-to-answer form' : 'Or send a tap-to-answer form'}
