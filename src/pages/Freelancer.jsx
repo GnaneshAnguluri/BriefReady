@@ -6,7 +6,7 @@ import { pickQuestions, buildQuestionList } from '../engine/questions.js';
 import { makeLink } from '../engine/link.js';
 import { stillSupported, quoteExists } from '../engine/text.js';
 import { mergeReplyIntoBrief, mergeAIExtractedReply, parseReply, buildDeliverables, waUrl, smsUrl } from '../engine/reply.js';
-import { formatBrief, formatQuestionsMessage, formatClientScope } from '../engine/format.js';
+import { formatBrief, formatQuestionsMessage, formatClientScope, formatFormInviteMessage } from '../engine/format.js';
 import { findRisks } from '../engine/risks.js';
 import { UNCLEAR_HINTS, MISSING_HINTS, VERDICT } from '../data/hints.js';
 import { copyText } from '../utils/clipboard.js';
@@ -600,11 +600,21 @@ export default function Freelancer() {
     URL.revokeObjectURL(url);
   }
 
-  function generateLink() {
+  const generatedFormUrl = useMemo(() => {
+    if (picked.length === 0) return '';
     const quotes = Object.fromEntries(
       picked.filter((p) => p.reason === 'unclear' && p.quote).map((p) => [p.id, p.quote])
     );
-    setLink(makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits));
+    return makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits);
+  }, [picked, lang, phone, questionEdits]);
+
+  const formInviteMsg = useMemo(
+    () => (generatedFormUrl ? formatFormInviteMessage(generatedFormUrl, picked.length) : ''),
+    [generatedFormUrl, picked.length]
+  );
+
+  function generateLink() {
+    setLink(generatedFormUrl);
   }
 
   function selectItem(id) {
@@ -1037,36 +1047,42 @@ export default function Freelancer() {
                       ))}
                     </ol>
                     <div className="row">
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => copy(formatQuestionsMessage(questions), 'Questions copied, paste them in WhatsApp or email')}
-                      >
-                        Copy questions
-                      </button>
                       <a
                         className="btn btn-wa"
-                        href={waUrl('', formatQuestionsMessage(questions))}
+                        href={waUrl('', formInviteMsg)}
                         target="_blank"
                         rel="noreferrer"
                       >
-                        Send on WhatsApp
+                        Send form on WhatsApp
                       </a>
                       <a
                         className="btn btn-sms"
-                        href={smsUrl('', formatQuestionsMessage(questions))}
+                        href={smsUrl('', formInviteMsg)}
                       >
-                        Send on SMS
+                        Send form on SMS
                       </a>
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => copy(generatedFormUrl, 'Form link copied')}
+                      >
+                        Copy form link
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        onClick={() => copy(formatQuestionsMessage(questions), 'Questions text copied')}
+                      >
+                        Copy questions
+                      </button>
                       <button className="btn btn-ghost" onClick={() => setLinkOpen((v) => !v)}>
-                        {linkOpen ? 'Hide tap-to-answer form' : 'Or send a tap-to-answer form'}
+                        {linkOpen ? 'Hide form settings' : 'Form language & preview'}
                       </button>
                     </div>
 
                     {linkOpen && (
                       <div className="panel">
                         <p className="small muted">
-                          The client gets a one-minute form with only these questions, then sends the answers back to
-                          you on WhatsApp. No login or server needed.
+                          The client gets a one-minute tap-to-answer form with only these questions, then sends the answers back to
+                          you on WhatsApp or SMS. No login or server needed.
                         </p>
                         <div className="field">
                           <span className="field-label">Form language</span>
@@ -1098,17 +1114,14 @@ export default function Freelancer() {
                             placeholder="91XXXXXXXXXX"
                           />
                         </label>
-                        <button className="btn btn-primary btn-sm" onClick={generateLink}>
-                          Create form link
-                        </button>
-                        {link && (
+                        {generatedFormUrl && (
                           <div className="link-box">
-                            <code>{link}</code>
+                            <code>{generatedFormUrl}</code>
                             <div className="row">
-                              <button className="btn btn-ghost btn-sm" onClick={() => copy(link, 'Form link copied')}>
+                              <button className="btn btn-ghost btn-sm" onClick={() => copy(generatedFormUrl, 'Form link copied')}>
                                 Copy link
                               </button>
-                              <a className="btn btn-ghost btn-sm" href={link} target="_blank" rel="noreferrer">
+                              <a className="btn btn-ghost btn-sm" href={generatedFormUrl} target="_blank" rel="noreferrer">
                                 Preview form ↗
                               </a>
                             </div>

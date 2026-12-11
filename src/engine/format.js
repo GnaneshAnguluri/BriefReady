@@ -119,6 +119,11 @@ export function formatQuestionsMessage(questions) {
   return L.join('\n');
 }
 
+/** Short invite message containing the clickable tap-to-answer form link. */
+export function formatFormInviteMessage(formUrl, count) {
+  return `Hi! Please tap this 1-minute link to confirm ${count} quick project detail(s) (no login needed):\n\n${formUrl}`;
+}
+
 /** Clean, client-facing scope confirmation message (confirmed + To be confirmed). */
 export function formatClientScope({ projectType, items, deliverables }) {
   const L = [`Hi! Here is a quick summary of what we have agreed so far for your ${projectType.label}:`, ''];
