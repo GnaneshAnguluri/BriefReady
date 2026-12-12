@@ -5,7 +5,7 @@
 BriefReady is a React + Vite web app (with an optional `/api/analyze` Vercel serverless function) that helps freelancers turn vague client messages (English, Hindi, or Hinglish) into verified, quote-locked project briefs and deliverables checklists.
 
 ## What the judge sees (central workflow)
-1. **Paste** a vague request (or click an example) and press **Create brief**.
+1. **Paste** a vague request (or click an example) and press **Create fresh brief**.
 2. The brief splits into **Confirmed requirements** (each with the client's exact words as evidence), **Unclear wording** (with why it is unclear) and **Missing decisions** (never filled with a guess).
 3. The **original request is quoted** word for word, with confirmed and unclear words highlighted.
 4. A **Deliverables checklist** and **Questions for the client** (with answer options, rewordable) are generated.
@@ -13,13 +13,13 @@ BriefReady is a React + Vite web app (with an optional `/api/analyze` Vercel ser
 6. **Copy brief** copies everything (original request, sections, checklist, questions). **Download .md** saves it.
 
 ## What makes it a working product
-- **Live analysis**: the brief, score and questions update as you type. Your own edits are kept when the request changes.
+- **Live analysis**: Fast Rules updates as you type. Smart AI waits for Create fresh brief. Changing the source hides the old result and generating a new brief resets edits and replies. Copy your edited brief first.
 - **Robust detection**: dates (20 Dec, 20th December, 20/12), durations (within 2 hours, 2-3 weeks, ek hafte mein, kal tak, before Diwali), budgets with typos and Indian units (10rupess, 15k, 1.5 lakh, 10 hazar), Hinglish phrasing.
 - **Project types**: Website, Mobile App, Logo & Branding, Social Media, Video, Content Writing (earliest mention wins).
 - **Risk checks**: flags unrealistic inputs (a website in 2 hours, a ₹10 budget, "like Amazon") so they are confirmed before agreeing.
 - **Hybrid Smart AI + Fast Rules**: Uses Google Gemini (`gemini-3.5-flash-lite` via `/api/analyze`) for natural-language extraction with strict code-side `quoteExists()` verification (No-Invention guardrail), and falls back automatically to local regex/phrase rules when offline or without an API key.
 - **Auto-save**: the brief survives a page refresh (stored in `localStorage` on your device).
-- **Tested**: `npm test` runs 24 unit and corpus suites, including 41 realistic client messages, AI guardrail checks, quote-lock formatting, custom link prompts, and natural reply extraction.
+- **Tested**: `npm test` runs unit and corpus suites, including 41 realistic client messages, AI guardrail checks, quote-lock formatting, custom link prompts, and natural reply extraction.
 
 ## External Services & AI Disclosure
 - **Smart AI Mode**: When `✨ Smart AI` is selected, the pasted client message is sent to `/api/analyze` (Google Gemini `gemini-3.5-flash-lite` with automatic model discovery) strictly to extract structured brief JSON. BriefReady does not store messages on any server, and every AI-extracted `Confirmed` requirement is verified verbatim against the original text in code.

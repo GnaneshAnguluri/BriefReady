@@ -1,6 +1,6 @@
 import { PROJECT_TYPES, SLOT_MAP } from '../data/slots.js';
 import { cleanEmailText, quoteExists } from './text.js';
-import { detectProjectType } from './analyze.js';
+import { detectProjectType, refineBrief } from './analyze.js';
 
 const CLIENT_SYSTEM_PROMPT = `You are BriefReady's strict project brief extractor.
 Analyze the client's message (English, Hindi, or Hinglish) and extract ONLY facts explicitly stated.
@@ -96,7 +96,6 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
   const customQuestions = Array.isArray(aiData?.customQuestions)
     ? aiData.customQuestions
         .filter((q) => q && typeof q.question === 'string' && q.question.trim())
-        .slice(0, 2)
         .map((q, idx) => ({
           id: `ai_q_${idx + 1}`,
           label: typeof q.label === 'string' && q.label.trim() ? q.label.trim() : 'Project detail',
@@ -110,7 +109,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
         }))
     : [];
 
-  return {
+  return refineBrief({
     originalText: original,
     cleanedText,
     projectType,
@@ -119,7 +118,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
     states,
     customQuestions,
     mode: 'ai',
-  };
+  });
 }
 
 /**
@@ -230,6 +229,9 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
       aiData = data;
     }
 
+    if (!aiData?.slots || typeof aiData.slots !== 'object' || !Object.keys(aiData.slots).some(id => Object.hasOwn(SLOT_MAP, id) && ['confirmed','unclear','missing'].includes(aiData.slots[id]?.status))) {
+      throw new Error('AI returned an incomplete brief.');
+    }
     return verifyAndBuildAnalysis(originalText, aiData);
   } finally {
     clearTimeout(timer);

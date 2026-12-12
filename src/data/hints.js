@@ -13,6 +13,7 @@ export const UNCLEAR_HINTS = {
 };
 
 export const MISSING_HINTS = {
+  remaining_assets: 'Photos are covered. Confirm who will supply the text and logo, if needed.',
   deadline: 'No delivery date given.',
   quantity: 'How many pieces, and how long each one is, is not stated.',
   pages: 'Number and names of pages not stated.',

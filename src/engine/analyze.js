@@ -133,12 +133,102 @@ export function analyzeMessage(originalText) {
     states[slot.id] = item;
   }
 
-  return {
+  return refineBrief({
     originalText: original,
     cleanedText,
     projectType,
     activeSlots,
     items,
     states,
-  };
+  });
+}
+
+// Apply the same evidence checks to local and model-generated drafts.
+export function refineBrief(result) {
+  const { originalText, cleanedText: text, states, items, activeSlots } = result;
+  function put(id, label, evidence, status = 'confirmed') {
+    const quotes = [evidence].flat().filter(Boolean);
+    if (quotes.some(q => !quoteExists(originalText, q))) return;
+    let item = states[id];
+    if (!item) {
+      const slot = SLOT_MAP[id] || { id, label, weight: 0 };
+      activeSlots.push(slot);
+      item = { id, weight: slot.weight };
+      items.push(item);
+      states[id] = item;
+    }
+    const value = quotes.join(', ');
+    Object.assign(item, { label, value, originalValue: value, status, bucket: status,
+      originalStatus: status, source: quotes.length ? 'original' : 'unresolved',
+      quote: quotes[0] || null, quotes });
+  }
+
+  // Remove only the draft milestone before looking for a separate final date.
+  const draft = /\b(?:(?:first|initial|1st)\s+)?(?:draft|mockup|preview)\b\s*(?:(?:is|due|needed|by|on|before|for)\s+|[:–-]\s*)*/gi;
+  let finalText = text;
+  for (const hit of text.matchAll(draft)) {
+    const tail = text.slice(hit.index + hit[0].length);
+    const weekday = /^(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/i;
+    const date = detectSlot({ ...SLOT_MAP.deadline, clear: [weekday, ...SLOT_MAP.deadline.clear].map(
+      re => new RegExp('^(?:' + re.source + ')', 'i')
+    ) }, tail, originalText);
+    if (date.status !== 'confirmed' || !tail.startsWith(date.quote)) continue;
+    const milestone = hit[0] + date.quote;
+    put('draft_due', 'Draft deadline', milestone);
+    finalText = finalText.replace(milestone, ' ');
+  }
+  if (states.draft_due) {
+    const final = detectSlot(SLOT_MAP.deadline, finalText, originalText);
+    put('deadline', 'Final delivery deadline', final.quote, final.status);
+  }
+
+  const formats = [];
+  for (const m of text.matchAll(/\b(?:SVG|PNG|JPEG|JPG|PDF|EPS|PSD|WebP|TIFF|GIF)\b/gi)) {
+    const prefix = text.slice(0, m.index).split(/[.!?;\n]/).pop();
+    if (/\b(?:no|not|without|maybe|optional|possibly|avoid|excluding|instead of|(?:we|i) (?:will )?provide|send you|attached)\b/i.test(prefix) ||
+        /^\s+(?:not needed|optional|nahi)/i.test(text.slice(m.index + m[0].length))) continue;
+    const amount = prefix.match(/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+$/i);
+    const format = (amount?.[0] || '') + m[0];
+    if (!formats.some(f => f.toLowerCase() === format.toLowerCase())) formats.push(format);
+  }
+  if (formats.length) put('formats', 'File formats', formats);
+  const counts = [...text.matchAll(/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?:initial|logo|design|colour|color)\s+)?(?:concepts?|options?|variants?|versions?|logos?|revisions?|posters?|banners?|mockups?|rounds? of revisions?)\b/gi)]
+    .filter(m => !/\b(?:maybe|optional|no|without|possibly|not)\b/i.test(text.slice(0, m.index).split(/[.!?;\n]/).pop()))
+    .map(m => m[0]);
+  if (counts.length)
+    put('counts', 'Requested quantities', [...new Set(counts)]);
+  const uncertain = text.match(/\b(?:maybe|possibly|optional|might|perhaps)\b[^.!?\n]*?\bmascot\b/i);
+  if (uncertain && states.content?.quote?.toLowerCase() === 'maybe')
+    put('content', states.content.label, null, 'missing');
+  if (uncertain && states.design) put('design', 'Design & Style', uncertain[0], 'unclear');
+
+  if (states.content && ['website', 'app'].includes(result.projectType.id)) {
+    const asset = detectSlot(SLOT_MAP.content, text, originalText);
+    if (asset.status === 'confirmed' && /\b(?:photos?|images?|pictures?|pics?)\b/i.test(asset.quote)
+        && !/\b(?:text|copy|content|logos?)\b/i.test(text)) {
+      put('content', 'Photos', asset.quote);
+      put('remaining_assets', SLOT_MAP.remaining_assets.label, null, 'missing');
+    }
+  }
+  if (states.pages) {
+    const names = text.match(SLOT_MAP.pages.clear[2]);
+    const count = text.match(SLOT_MAP.pages.clear[0]);
+    if (names && count) put('pages', 'Pages', [count[0], names[0]]);
+  }
+  if (states.features && /\b(?:no|without|nahi|not|do not|don['’]t)\b/i.test(text)) {
+    const features = detectSlot(SLOT_MAP.features, text, originalText);
+    if (features.quotes?.some(q => /\b(?:no|without|nahi|not|don['’]t)\b/i.test(q)))
+      put('features', 'Features & exclusions', features.quotes);
+  }
+
+  const seen = new Set();
+  if (result.customQuestions) result.customQuestions = result.customQuestions.filter(q => {
+    const topic = (q.label + ' ' + q.text).toLowerCase();
+    if (states.domain && /\b(?:domain|hosting|hosted|web host)\b/.test(topic)) return false;
+    const key = q.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 2);
+  return result;
 }

@@ -60,7 +60,7 @@ export function formatBrief({
   if (unclear.length) {
     L.push('', H('Unclear wording'));
     for (const it of unclear) {
-      L.push(`${bullet} ${it.label}: client wrote ${q(it.quote)}. ${UNCLEAR_HINTS[it.id] || ''}`.trim());
+      L.push(`${bullet} ${it.label}: ${it.quote ? 'client wrote ' + q(it.quote) : 'Needs verification' }. ${UNCLEAR_HINTS[it.id] || ''}`.trim());
     }
   }
 

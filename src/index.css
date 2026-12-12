@@ -555,3 +555,12 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
   overflow-wrap: anywhere;
   line-height: 1.6;
 }
+
+@media (max-width: 560px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .card-head, .summary-actions, .input-foot { flex-wrap: wrap; }
+  .summary-actions .btn { flex: 1 1 120px; }
+  .btn { white-space: normal; max-width: 100%; }
+  .card { overflow-wrap: anywhere; }
+  .card input { min-width: 0; }
+}

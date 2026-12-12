@@ -41,21 +41,6 @@ function loadSaved() {
   }
 }
 
-/**
- * Re-analysis keeps the freelancer's work where it still applies: an item is kept
- * if the client answered it, or if the request still says the same thing about it.
- */
-function carryOver(prevItems, nextItems) {
-  const prev = Object.fromEntries(prevItems.map((it) => [it.id, it]));
-  return nextItems.map((it) => {
-    const old = prev[it.id];
-    if (!old) return it;
-    if (old.source === 'client') return old;
-    const sameDetection = old.originalStatus === it.status && (old.originalValue || '') === (it.value || '');
-    return sameDetection ? old : it;
-  });
-}
-
 /* ------------------------------------------------------------------ */
 /* Small presentational pieces                                         */
 /* ------------------------------------------------------------------ */
@@ -298,6 +283,7 @@ export default function Freelancer() {
       return {
         ...base,
         projectType: saved.projectType,
+        activeSlots: saved.items?.map(({ id, label, weight }) => ({ id, label, weight })) ?? base.activeSlots,
         customQuestions: saved.customQuestions || [],
         mode: saved.analysisMode || 'rules',
       };
@@ -343,7 +329,7 @@ export default function Freelancer() {
   useEffect(() => {
     if (engineMode !== 'rules') return undefined;
     if (rawInput === analysis.originalText) return undefined;
-    const t = setTimeout(() => applyAnalysis(rawInput, true), 350);
+    const t = setTimeout(() => applyAnalysis(rawInput), 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawInput, engineMode]);
@@ -406,56 +392,62 @@ export default function Freelancer() {
   );
   const risks = useMemo(() => findRisks(analysis.projectType, items), [analysis.projectType, items]);
 
-  const hasMessage = analysis.originalText.trim().length > 0;
+  const revision = useRef(0);
+  const pending = rawInput !== analysis.originalText || isAnalyzing;
+  const hasMessage = !pending && !!rawInput.trim();
+
+  function invalidate() {
+    revision.current++;
+    setIsAnalyzing(false);
+    setIsMergingReply(false);
+    setAiNotice(null);
+  }
+
+  function updateRequest(text) {
+    invalidate();
+    setRawInput(text);
+  }
   const pq = analysis.projectType.quote;
   const confirmedCount = items.filter((i) => i.status === 'confirmed').length;
 
   /* ---------- actions ---------- */
-  function applyAnalysis(text, keepEdits) {
-    const res = analyzeMessage(text);
+  function applyAnalysis(text, res = analyzeMessage(text)) {
     setAnalysis(res);
-    setItems((prev) => (keepEdits ? carryOver(prev, res.items) : res.items));
+    setItems(res.items);
     setLink('');
-    if (!keepEdits) {
-      setActiveId(null);
-      setLinkOpen(false);
-      setReplyNotice(null);
-      setReplyInput('');
-      setFollowUpDetails([]);
-      setExtraRequests([]);
-      setQuestionEdits({});
-    }
+    setActiveId(null);
+    setLinkOpen(false);
+    setReplyNotice(null);
+    setReplyInput('');
+    setFollowUpDetails([]);
+    setExtraRequests([]);
+    setQuestionEdits({});
   }
 
   async function runSmartAnalyze(text) {
     if (!String(text || '').trim()) {
-      applyAnalysis('', false);
+      applyAnalysis('');
       return;
     }
     setAiNotice(null);
     if (engineMode === 'rules') {
-      applyAnalysis(text, false);
+      applyAnalysis(text);
       return;
     }
+    invalidate();
+    const ticket = revision.current;
     setIsAnalyzing(true);
     try {
       const aiRes = await analyzeWithAI(text, { apiKey: localApiKey });
-      setAnalysis(aiRes);
-      setItems(aiRes.items);
-      setLink('');
-      setActiveId(null);
-      setLinkOpen(false);
-      setReplyNotice(null);
-      setReplyInput('');
-      setFollowUpDetails([]);
-      setExtraRequests([]);
-      setQuestionEdits({});
+      if (ticket !== revision.current) return;
+      applyAnalysis(text, aiRes);
       setAiNotice({ type: 'info', text: 'Analyzed with Smart AI + Quote-Lock verification.' });
     } catch (err) {
-      applyAnalysis(text, false);
+      if (ticket !== revision.current) return;
+      applyAnalysis(text);
       setAiNotice({ type: 'warn', text: `${err.message} Fell back to Fast Rules mode.` });
     } finally {
-      setIsAnalyzing(false);
+      if (ticket === revision.current) setIsAnalyzing(false);
     }
   }
 
@@ -468,9 +460,9 @@ export default function Freelancer() {
   }
 
   function loadText(text) {
-    setRawInput(text);
+    updateRequest(text);
     if (!String(text || '').trim() || engineMode === 'rules') {
-      applyAnalysis(text, false);
+      applyAnalysis(text);
     } else {
       runSmartAnalyze(text);
     }
@@ -540,9 +532,11 @@ export default function Freelancer() {
     }
 
     if (engineMode === 'ai' && replyInput.trim()) {
+      const ticket = revision.current;
       setIsMergingReply(true);
       try {
         const aiReplyRes = await analyzeWithAI(replyInput, { apiKey: localApiKey });
+        if (ticket !== revision.current) return;
         const { items: nextItems, matchedCount } = mergeAIExtractedReply(items, replyInput, aiReplyRes);
         if (matchedCount > 0) {
           setItems(nextItems);
@@ -554,9 +548,10 @@ export default function Freelancer() {
           return;
         }
       } catch {
+        if (ticket !== revision.current) return;
         // Fall through to deterministic natural matcher
       } finally {
-        setIsMergingReply(false);
+        if (ticket === revision.current) setIsMergingReply(false);
       }
     }
 
@@ -661,14 +656,14 @@ export default function Freelancer() {
                 <button
                   type="button"
                   className={`chip ${engineMode === 'ai' ? 'active' : ''}`}
-                  onClick={() => setEngineMode('ai')}
+                  onClick={() => { invalidate(); setEngineMode('ai'); }}
                 >
                   ✨ Smart AI
                 </button>
                 <button
                   type="button"
                   className={`chip ${engineMode === 'rules' ? 'active' : ''}`}
-                  onClick={() => setEngineMode('rules')}
+                  onClick={() => { invalidate(); setEngineMode('rules'); }}
                 >
                   ⚡ Fast Rules
                 </button>
@@ -701,7 +696,7 @@ export default function Freelancer() {
             <textarea
               rows={6}
               value={rawInput}
-              onChange={(e) => setRawInput(e.target.value)}
+              onChange={(e) => updateRequest(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runSmartAnalyze(rawInput);
               }}
@@ -749,9 +744,9 @@ export default function Freelancer() {
               <h2>Original request (quoted)</h2>
             </div>
             <HighlightedMessage
-              text={analysis.originalText}
-              items={items}
-              projectQuote={pq}
+              text={rawInput}
+              items={pending ? [] : items}
+              projectQuote={pending ? null : pq}
               activeId={activeId}
               onPick={selectItem}
             />
@@ -767,7 +762,12 @@ export default function Freelancer() {
 
         {/* ---------------- RIGHT ---------------- */}
         <div className="right">
-          {!hasMessage ? (
+          {pending && rawInput.trim() ? (
+            <section className="card empty" role="status">
+              <h2>{isAnalyzing || engineMode === 'rules' ? 'Updating your brief…' : 'Request changed'}</h2>
+              {!isAnalyzing && engineMode === 'ai' && <p>Click “Create fresh brief” to review and copy this request.</p>}
+            </section>
+          ) : !hasMessage ? (
             <section className="card empty">
               <div className="empty-icon">📝</div>
               <h2>Your brief will appear here</h2>

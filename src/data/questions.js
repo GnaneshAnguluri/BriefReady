@@ -1,6 +1,16 @@
 // Trilingual question bank: English (en), Hindi Devanagari (hi), Hinglish (hing)
 
 export const QUESTIONS = {
+  remaining_assets: {
+    id: 'remaining_assets', type: 'single',
+    vague: { en: 'Who will supply the remaining assets?', hi: 'बाकी सामग्री कौन देगा?', hing: 'Baaki material kaun dega?' },
+    missing: { en: 'Who will provide the text and logo, if needed?', hi: 'ज़रूरत होने पर टेक्स्ट और लोगो कौन देगा?', hing: 'Zarurat padne par text aur logo kaun dega?' },
+    options: [
+      { id: 'client', en: 'I will provide both', hi: 'मैं दोनों दूँगा', hing: 'Main dono dunga' },
+      { id: 'team', en: 'Please prepare both', hi: 'आप दोनों तैयार करें', hing: 'Aap dono banayein' },
+      { id: 'na', en: 'Neither is needed', hi: 'दोनों की ज़रूरत नहीं है', hing: 'Dono nahi chahiye' },
+    ],
+  },
   deadline: {
     id: 'deadline',
     missing: {

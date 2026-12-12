@@ -432,5 +432,56 @@ test('AI customQuestions, mergeAIExtractedReply, and formatClientScope work toge
   assert.ok(!scopeText.includes('GoDaddy'));
 });
 
+test('Draft dates, optional design and file formats survive both extraction paths', () => {
+  const text = 'Design a logo. I need 2 concepts, SVG and PNG files. Maybe add a mascot. First draft by 18 December 2026.';
+  const ai = verifyAndBuildAnalysis(text, {projectType: 'logo', slots: {
+    deadline: {status:'confirmed',quote:'18 December 2026'},
+    design: {status:'confirmed',quote:'mascot'}
+  }});
+  for (const res of [analyzeMessage(text),ai]) {
+    assert.equal(res.states.deadline.status,'missing');
+    assert.equal(res.states.draft_due.quote,'First draft by 18 December 2026');
+    assert.equal(res.states.design.status,'unclear');
+    assert.equal(res.states.counts.value,'2 concepts');
+    assert.deepEqual(res.states.formats.quotes,['SVG','PNG']);
+    assert.ok(buildDeliverables(res.items).confirmedDeliverables.some(d=>d.text.includes('SVG, PNG')));
+  }
+});
+
+test('Final date and first milestone can coexist', () => {
+  const {states} = analyzeMessage('Logo first draft by Friday, final by 24 December 2026.');
+  assert.equal(states.deadline.value,'24 December 2026');
+  assert.equal(states.draft_due.value,'first draft by Friday');
+});
+
+test('Partial photo ownership leaves a client question and preserves page names', () => {
+  const res = analyzeMessage('Website. 3 pages: Home, Menu and Contact. We will provide the photos.');
+  assert.equal(res.states.content.label,'Photos');
+  assert.equal(res.states.remaining_assets.status,'missing');
+  assert.ok(pickQuestions(res.activeSlots,res.states,10).some(q=>q.id==='remaining_assets'));
+  assert.ok(res.states.pages.value.includes('Menu'));
+});
+
+test('Duplicate hosting prompt does not displace a unique question', () => {
+  const res = verifyAndBuildAnalysis('Website', {projectType:'website',slots:{},customQuestions:[
+    {question:'Who handles hosting?'},{question:'Do you own the domain?'},{question:'Which cities do you serve?'}
+  ]});
+  assert.deepEqual(res.customQuestions.map(q=>q.text),['Which cities do you serve?']);
+});
+
+test('English and Hinglish exclusions keep their polarity', () => {
+  for (const phrase of ['No online payments','online payment nahi chahiye']) {
+    const text = 'Website with WhatsApp booking. '+phrase+'.';
+    for (const res of [analyzeMessage(text),verifyAndBuildAnalysis(text,{projectType:'website',slots:{}})])
+      assert.deepEqual(res.states.features.quotes,['WhatsApp booking',phrase]);
+  }
+});
+
+test('Explicit counts retained, optional or excluded items skipped', () => {
+  const res = analyzeMessage('Logo. Need 2 SVG and 3 PNG files. No PDF. Maybe two posters.');
+  assert.equal(res.states.formats.value,'2 SVG, 3 PNG');
+  assert.equal(res.states.counts,undefined);
+});
+
 await chain;
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} test suites passed!`);

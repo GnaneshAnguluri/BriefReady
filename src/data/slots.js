@@ -10,15 +10,16 @@ const CURRENCY_WORD = '(?:rupe\\w*|rupay\\w*|rupiya|rs\\.?|inr|usd|dollars?|buck
 const MULT = '(?:k|lakh|lakhs|lac|lacs|thousand|hazar|hazaar|grand)';
 
 export const SLOTS = [
+  { id: 'remaining_assets', label: 'Text and logo responsibility', weight: 8, clear: [], vague: [] },
   {
     id: 'deadline',
     label: 'Deadline',
     weight: 10,
     clear: [
       // 20 Dec, 20th December, 20th of Dec
-      new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MON}\\b`, 'i'),
+      new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MON}\\b(?:,?\\s+\\d{4}\\b)?`, 'i'),
       // Dec 20, December 20th
-      new RegExp(`\\b${MON}\\.?\\s*\\d{1,2}(?:st|nd|rd|th)?\\b`, 'i'),
+      new RegExp(`\\b${MON}\\.?\\s*\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4}\\b)?`, 'i'),
       // 2026-12-20, 20/12, 20-12-2026
       /\b\d{4}-\d{1,2}-\d{1,2}\b/,
       /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/,
@@ -61,7 +62,7 @@ export const SLOTS = [
       new RegExp(`\\b(?:${NUMWORD}|single)\\s*(?:-|to)?\\s*(?:\\d+\\s*)?(?:pages?|pager|screens?)\\b`, 'i'),
       /\bone[-\s]?pager\b/i,
       // Home, About, Contact
-      /\b(?:home|about(?:\s*us)?|contact(?:\s*us)?|services|menu|gallery|pricing|blog|faq|products?|shop|checkout|cart|landing|portfolio|team|careers)\s*(?:page)?(?:\s*(?:,|and|&|\/)\s*(?:home|about(?:\s*us)?|contact(?:\s*us)?|services|menu|gallery|pricing|blog|faq|products?|shop|checkout|cart|portfolio|team|careers))+\b/i,
+      /\b(?:home|about(?:\s*us)?|contact(?:\s*us)?|services|menu|gallery|pricing|blog|faq|products?|shop|checkout|cart|landing|portfolio|team|careers)\s*(?:page)?(?:\s*(?:,|and|aur|&|\/)\s*(?:home|about(?:\s*us)?|contact(?:\s*us)?|services|menu|gallery|pricing|blog|faq|products?|shop|checkout|cart|portfolio|team|careers))+\b/i,
       /\b(?:home|about|contact|services|menu|pricing|gallery|portfolio)\s+pages?\b/i,
       /\b(?:about\s*us|contact\s*us|landing\s*page)\b/i,
     ],
@@ -74,7 +75,7 @@ export const SLOTS = [
     weight: 9,
     multi: true,
     clear: [
-      /\b(?:contact\s*form|enquiry\s*form|inquiry\s*form|online\s*ordering|online\s*orders?|order\s*tracking|payment(?:\s*gateway)?|payments|upi|cod|cash\s*on\s*delivery|login|log\s*in|signup|sign\s*up|registration|authentication|booking|bookings|appointment|appointments|reservation|shopping\s*cart|cart|checkout|search\s*bar|search|filters?|admin\s*panel|dashboard|live\s*chat|chatbot|chat\s*bot|whatsapp\s*(?:button|integration|chat)|photo\s*gallery|gallery|testimonials|reviews|ratings|newsletter|subscriptions?|google\s*maps?|maps?\s*integration|notifications?|otp|invoices?|inventory|wishlist|multi[-\s]?language|blog)\b/i,
+      /\b(?:(?:no|without|do not need|don['’]t need|not)\s+)?(?:online\s+)?(?:contact\s*form|enquiry\s*form|inquiry\s*form|online\s*ordering|online\s*orders?|order\s*tracking|payment(?:\s*gateway)?|payments|upi|cod|cash\s*on\s*delivery|login|log\s*in|signup|sign\s*up|registration|authentication|booking|bookings|appointment|appointments|reservation|shopping\s*cart|cart|checkout|search\s*bar|search|filters?|admin\s*panel|dashboard|live\s*chat|chatbot|chat\s*bot|whatsapp\s*(?:button|integration|chat|booking)|photo\s*gallery|gallery|testimonials|reviews|ratings|newsletter|subscriptions?|google\s*maps?|maps?\s*integration|notifications?|otp|invoices?|inventory|wishlist|multi[-\s]?language|blog)\b(?:\s+nahi(?:\s+chahiye)?)?/i,
     ],
     vague: VAGUE_WORDS.features,
     deliverableTemplate: (val) => `Features: ${val}`,
