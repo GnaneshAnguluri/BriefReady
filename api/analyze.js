@@ -47,8 +47,8 @@ Include 1 to 2 short, practical customQuestions tailored to the client's specifi
 
 const GEMINI_MODELS = [
   'gemini-4-hydrogen',
-  'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
   'gemini-3.6-flash',
   'gemini-3.7-flash',
   'gemini-flash-latest',
@@ -99,7 +99,7 @@ export default async function handler(req, res) {
     let lastStatus = 502;
     let lastMsg = 'Gemini API request failed.';
 
-    const callModel = async (model, useThinkingZero = !/lite|flash-latest/i.test(model)) => {
+    const callModel = async (model, thinkingBudget = model === 'gemini-4-hydrogen' ? 512 : /lite|flash-latest/i.test(model) ? null : 0) => {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey.trim()
       )}`;
@@ -107,18 +107,26 @@ export default async function handler(req, res) {
         temperature: 0.1,
         responseMimeType: 'application/json',
       };
-      if (useThinkingZero) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      if (thinkingBudget !== null) {
+        generationConfig.thinkingConfig = { thinkingBudget };
       }
-      return fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
-          generationConfig,
-        }),
-      });
+      const perCallController = new AbortController();
+      const timeoutMs = model === 'gemini-4-hydrogen' ? 14000 : 10000;
+      const timer = setTimeout(() => perCallController.abort(), timeoutMs);
+      try {
+        return await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: perCallController.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
+            generationConfig,
+          }),
+        });
+      } finally {
+        clearTimeout(timer);
+      }
     };
 
     const modelsToTry = [...GEMINI_MODELS];
@@ -126,9 +134,16 @@ export default async function handler(req, res) {
 
     for (let i = 0; i < modelsToTry.length; i++) {
       const model = modelsToTry[i];
-      let response = await callModel(model);
-      if (response.status === 400 && !/lite|flash-latest/i.test(model)) {
-        response = await callModel(model, false);
+      let response;
+      try {
+        response = await callModel(model);
+        if (response.status === 400 && !/lite|flash-latest/i.test(model)) {
+          response = await callModel(model, null);
+        }
+      } catch (fetchErr) {
+        lastStatus = 504;
+        lastMsg = `${model} timed out or aborted; trying fallback.`;
+        continue;
       }
 
       if (response.ok) {

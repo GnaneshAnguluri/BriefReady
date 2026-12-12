@@ -139,8 +139,8 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
     if (apiKey && apiKey.trim()) {
       const models = [
         'gemini-4-hydrogen',
-        'gemini-3.5-flash',
         'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
         'gemini-3.6-flash',
         'gemini-3.7-flash',
         'gemini-flash-latest',
@@ -149,34 +149,51 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
       let lastMsg = 'Check your API key.';
       let triedDiscovery = false;
 
-      const sendReq = (model, useThinkingZero = !/lite|flash-latest/i.test(model)) => {
+      const sendReq = async (model, thinkingBudget = model === 'gemini-4-hydrogen' ? 512 : /lite|flash-latest/i.test(model) ? null : 0) => {
         const generationConfig = {
           temperature: 0.1,
           responseMimeType: 'application/json',
         };
-        if (useThinkingZero) generationConfig.thinkingConfig = { thinkingBudget: 0 };
-        return fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-            apiKey.trim()
-          )}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
-              contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
-              generationConfig,
-            }),
-          }
-        );
+        if (thinkingBudget !== null) generationConfig.thinkingConfig = { thinkingBudget };
+        const perCall = new AbortController();
+        const perTimer = setTimeout(() => perCall.abort(), model === 'gemini-4-hydrogen' ? 14000 : 10000);
+        const onOuterAbort = () => perCall.abort();
+        controller.signal.addEventListener('abort', onOuterAbort, { once: true });
+        try {
+          return await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+              apiKey.trim()
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: perCall.signal,
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
+                contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
+                generationConfig,
+              }),
+            }
+          );
+        } finally {
+          clearTimeout(perTimer);
+          controller.signal.removeEventListener('abort', onOuterAbort);
+        }
       };
 
       for (let i = 0; i < models.length; i++) {
         const model = models[i];
-        let res = await sendReq(model);
-        if (res.status === 400 && !/lite|flash-latest/i.test(model)) {
-          res = await sendReq(model, false);
+        let res;
+        try {
+          res = await sendReq(model);
+          if (res.status === 400 && !/lite|flash-latest/i.test(model)) {
+            res = await sendReq(model, null);
+          }
+        } catch {
+          if (controller.signal.aborted) throw new Error('AI request timed out.');
+          lastStatus = 504;
+          lastMsg = `${model} timed out; trying fallback.`;
+          continue;
         }
         if (res.ok) {
           const data = await res.json();
