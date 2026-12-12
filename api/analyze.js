@@ -46,11 +46,11 @@ Return ONLY valid JSON matching:
 Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed.`;
 
 const GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
   'gemini-3.5-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.6-flash',
   'gemini-3.7-flash',
-  'gemini-3.8-flash',
   'gemini-flash-latest',
 ];
 
@@ -70,6 +70,7 @@ async function discoverFlashModel(apiKey, tried = []) {
       !tried.includes(m.name.replace(/^models\//, ''))
   );
   const preferred =
+    candidates.find((m) => /gemini-4/i.test(m.name)) ||
     candidates.find((m) => /gemini-3\..*flash/i.test(m.name)) ||
     candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
     candidates.find((m) => /gemini/i.test(m.name)) ||
@@ -98,20 +99,24 @@ export default async function handler(req, res) {
     let lastStatus = 502;
     let lastMsg = 'Gemini API request failed.';
 
-    const callModel = async (model) => {
+    const callModel = async (model, useThinkingZero = !/lite|flash-latest/i.test(model)) => {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey.trim()
       )}`;
+      const generationConfig = {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      };
+      if (useThinkingZero) {
+        generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
       return fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          },
+          generationConfig,
         }),
       });
     };
@@ -120,7 +125,11 @@ export default async function handler(req, res) {
     let triedDiscovery = false;
 
     for (let i = 0; i < modelsToTry.length; i++) {
-      const response = await callModel(modelsToTry[i]);
+      const model = modelsToTry[i];
+      let response = await callModel(model);
+      if (response.status === 400 && !/lite|flash-latest/i.test(model)) {
+        response = await callModel(model, false);
+      }
 
       if (response.ok) {
         const data = await response.json();
@@ -128,7 +137,9 @@ export default async function handler(req, res) {
         if (!rawJson) {
           return res.status(502).json({ error: 'Empty response from Gemini API.' });
         }
-        return res.status(200).json(JSON.parse(rawJson));
+        const parsed = JSON.parse(rawJson);
+        parsed.modelUsed = model;
+        return res.status(200).json(parsed);
       }
 
       lastStatus = response.status;

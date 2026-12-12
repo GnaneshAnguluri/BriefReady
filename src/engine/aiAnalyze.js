@@ -117,6 +117,7 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
     items,
     states,
     customQuestions,
+    modelUsed: aiData?.modelUsed || 'gemini-4-hydrogen',
     mode: 'ai',
   });
 }
@@ -131,46 +132,58 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), 30000);
 
   try {
     let aiData;
     if (apiKey && apiKey.trim()) {
       const models = [
-        'gemini-3.5-flash-lite',
+        'gemini-4-hydrogen',
         'gemini-3.5-flash',
+        'gemini-3.5-flash-lite',
         'gemini-3.6-flash',
         'gemini-3.7-flash',
-        'gemini-3.8-flash',
         'gemini-flash-latest',
       ];
       let lastStatus = 502;
       let lastMsg = 'Check your API key.';
       let triedDiscovery = false;
 
+      const sendReq = (model, useThinkingZero = !/lite|flash-latest/i.test(model)) => {
+        const generationConfig = {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+        };
+        if (useThinkingZero) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        return fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            apiKey.trim()
+          )}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
+              contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
+              generationConfig,
+            }),
+          }
+        );
+      };
+
       for (let i = 0; i < models.length; i++) {
         const model = models[i];
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          apiKey.trim()
-        )}`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: CLIENT_SYSTEM_PROMPT }] },
-            contents: [{ role: 'user', parts: [{ text: text.slice(0, 6000) }] }],
-            generationConfig: {
-              temperature: 0.1,
-              responseMimeType: 'application/json',
-            },
-          }),
-        });
+        let res = await sendReq(model);
+        if (res.status === 400 && !/lite|flash-latest/i.test(model)) {
+          res = await sendReq(model, false);
+        }
         if (res.ok) {
           const data = await res.json();
           const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
           if (!rawJson) throw new Error('Empty AI response.');
           aiData = JSON.parse(rawJson);
+          aiData.modelUsed = model;
           break;
         }
         lastStatus = res.status;
@@ -200,6 +213,7 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
                 !models.includes(m.name.replace(/^models\//, ''))
             );
             const preferred =
+              candidates.find((m) => /gemini-4/i.test(m.name)) ||
               candidates.find((m) => /gemini-3\..*flash/i.test(m.name)) ||
               candidates.find((m) => /gemini.*flash/i.test(m.name)) ||
               candidates.find((m) => /gemini/i.test(m.name)) ||

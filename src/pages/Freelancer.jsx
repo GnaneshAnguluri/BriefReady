@@ -503,7 +503,7 @@ export default function Freelancer() {
       const aiRes = await analyzeWithAI(text, { apiKey: localApiKey });
       if (ticket !== revision.current) return;
       applyAnalysis(text, aiRes);
-      setAiNotice({ type: 'info', text: 'Analyzed with Smart AI + Quote-Lock verification.' });
+      setAiNotice({ type: 'info', text: `Analyzed with Smart AI (${aiRes.modelUsed || 'Gemini'}) + Quote-Lock verification.` });
     } catch (err) {
       if (ticket !== revision.current) return;
       applyAnalysis(text);
@@ -1344,7 +1344,7 @@ export default function Freelancer() {
 
       <footer className="foot small muted">
         {engineMode === 'ai'
-          ? 'Smart AI mode sends your pasted request to Google Gemini (gemini-3.5-flash-lite) via /api/analyze for extraction (not stored by BriefReady); all edits and replies stay in your browser.'
+          ? 'Smart AI mode sends your pasted request to Google Gemini (gemini-4-hydrogen with Flash fallback) via /api/analyze for extraction (not stored by BriefReady); all edits and replies stay in your browser.'
           : 'Fast Rules mode runs 100% locally in your browser and saves on this device only. Nothing leaves your device.'}
       </footer>
 
