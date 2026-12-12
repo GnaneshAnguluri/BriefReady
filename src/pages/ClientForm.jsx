@@ -4,10 +4,18 @@ import { getActiveFollowUps } from '../engine/questions.js';
 import { buildClientReplyText, waUrl, smsUrl } from '../engine/reply.js';
 import { copyText } from '../utils/clipboard.js';
 
-export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = {}, customPrompts = {} }) {
+export default function ClientForm({
+  ids,
+  initialLang = 'en',
+  to = '',
+  quotes = {},
+  customPrompts = {},
+  aiQuestions = [],
+}) {
   const [lang, setLang] = useState(['en', 'hi', 'hing'].includes(initialLang) ? initialLang : 'en');
   const [answers, setAnswers] = useState({});
   const [followUpAnswers, setFollowUpAnswers] = useState({});
+  const [aiAnswers, setAiAnswers] = useState({});
   const [extraText, setExtraText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [submittedReply, setSubmittedReply] = useState('');
@@ -21,11 +29,14 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
 
   const activeFollowUpIds = useMemo(() => getActiveFollowUps(answers), [answers]);
   const validIds = ids.filter((id) => QUESTIONS[id]);
-  const answeredCount = validIds.filter((id) => {
+  const totalQuestions = validIds.length + aiQuestions.length;
+  const answeredStandard = validIds.filter((id) => {
     const v = answers[id];
     return Array.isArray(v) ? v.length > 0 : Boolean(v);
   }).length;
-  const progress = validIds.length ? Math.round((answeredCount / validIds.length) * 100) : 0;
+  const answeredAi = aiQuestions.filter((aq) => Boolean(aiAnswers[aq.id]?.trim())).length;
+  const answeredCount = answeredStandard + answeredAi;
+  const progress = totalQuestions ? Math.round((answeredCount / totalQuestions) * 100) : 0;
 
   function toggleOption(slotId, optId, type, isFollowUp = false) {
     const setter = isFollowUp ? setFollowUpAnswers : setAnswers;
@@ -65,6 +76,8 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
       ids,
       answers,
       followUps: followUpAnswers,
+      aiQuestions,
+      aiAnswers,
       extra: extraText,
       lang,
     });
@@ -98,19 +111,19 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
             </button>
           ))}
         </div>
-        {validIds.length > 0 && (
-          <div className="progress" aria-label={`${answeredCount} of ${validIds.length} answered`}>
+        {totalQuestions > 0 && (
+          <div className="progress" aria-label={`${answeredCount} of ${totalQuestions} answered`}>
             <div className="progress-bar">
               <span style={{ width: `${progress}%` }} />
             </div>
             <span className="small muted">
-              {answeredCount}/{validIds.length}
+              {answeredCount}/{totalQuestions}
             </span>
           </div>
         )}
       </div>
 
-      {ids.length === 0 ? (
+      {validIds.length === 0 && aiQuestions.length === 0 ? (
         <div className="card">{ui.emptyForm}</div>
       ) : (
         <form onSubmit={handleSubmit}>
@@ -126,7 +139,7 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
             return (
               <div key={slotId} className="card q-card">
                 <div className="q-num">
-                  {idx + 1} / {validIds.length}
+                  {idx + 1} / {totalQuestions}
                   {q.type === 'multi' && <span> · {lang === 'hi' ? 'एक से ज़्यादा चुन सकते हैं' : lang === 'hing' ? 'Ek se zyada choose kar sakte hain' : 'Pick all that apply'}</span>}
                 </div>
                 <h3 className="card-title">{prompt}</h3>
@@ -149,6 +162,47 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
                     );
                   })}
                 </div>
+              </div>
+            );
+          })}
+
+          {aiQuestions.map((aq, idx) => {
+            const selected = aiAnswers[aq.id] || '';
+            return (
+              <div key={aq.id} className="card q-card followup-card">
+                <div className="q-num" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>
+                    {validIds.length + idx + 1} / {totalQuestions} · {aq.label}
+                  </span>
+                  <span className="badge b-confirmed" style={{ fontSize: 11 }}>AI tailored</span>
+                </div>
+                <h3 className="card-title">{aq.text}</h3>
+                {aq.options.length > 0 ? (
+                  <div className="option-grid">
+                    {aq.options.map((opt) => {
+                      const isSelected = selected === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          className={`option-btn ${isSelected ? 'selected' : ''}`}
+                          onClick={() => setAiAnswers((prev) => ({ ...prev, [aq.id]: opt }))}
+                        >
+                          <span>{opt}</span>
+                          <span>{isSelected ? '✓' : ''}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    style={{ marginTop: 10 }}
+                    value={selected}
+                    onChange={(e) => setAiAnswers((prev) => ({ ...prev, [aq.id]: e.target.value }))}
+                    placeholder="Type your answer..."
+                  />
+                )}
               </div>
             );
           })}
@@ -210,7 +264,11 @@ export default function ClientForm({ ids, initialLang = 'en', to = '', quotes = 
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={answeredCount === 0}>
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={answeredCount === 0 && !extraText.trim()}
+          >
             {ui.submitBtn}
           </button>
         </form>

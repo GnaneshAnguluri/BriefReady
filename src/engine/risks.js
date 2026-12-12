@@ -2,6 +2,17 @@
 // checks them with the client. These are warnings, never changes to the brief.
 
 const BIG_BRANDS = /\b(amazon|flipkart|myntra|swiggy|zomato|uber|ola|netflix|youtube|instagram|facebook|airbnb|apple|google|paytm)\b/i;
+const COMPLEX_FEATURES = /\b(payment|payments|upi|checkout|login|auth|admin|dashboard|online\s*order\w*|inventory|booking)\b/i;
+
+const THRESHOLDS = {
+  app: { minHours: 120, minInr: 10000, minUsd: 150 },
+  website: { minHours: 48, minInr: 3000, minUsd: 50 },
+  logo: { minHours: 24, minInr: 1000, minUsd: 20 },
+  social: { minHours: 24, minInr: 500, minUsd: 10 },
+  video: { minHours: 24, minInr: 500, minUsd: 10 },
+  writing: { minHours: 24, minInr: 500, minUsd: 10 },
+  general: { minHours: 0, minInr: 500, minUsd: 10 },
+};
 
 function parseAmount(text) {
   const t = String(text || '').toLowerCase();
@@ -30,27 +41,35 @@ function deadlineHours(text) {
 export function findRisks(projectType, items) {
   const risks = [];
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  const ptId = projectType?.id || 'general';
   const kind = projectType?.label?.toLowerCase() || 'project';
   const fromRequest = (it) => it && it.source === 'original' && it.status !== 'assumption';
 
+  const base = THRESHOLDS[ptId] || THRESHOLDS.general;
+  const ft = byId.features;
+  const hasComplex = ft?.status === 'confirmed' && COMPLEX_FEATURES.test(`${ft.value} ${ft.quote || ''}`);
+  const minHours = ptId === 'website' && hasComplex ? 96 : base.minHours;
+  const minInr = ptId === 'website' && hasComplex ? 8000 : base.minInr;
+  const minUsd = ptId === 'website' && hasComplex ? 100 : base.minUsd;
+
   const dl = byId.deadline;
-  if (fromRequest(dl) && dl.status === 'confirmed') {
-    const h = deadlineHours(dl.quote);
-    if (h !== null && h <= 48 && projectType?.id !== 'general') {
+  if (fromRequest(dl) && dl.status === 'confirmed' && minHours > 0) {
+    const h = deadlineHours(dl.quote || dl.value);
+    if (h !== null && h <= minHours) {
       risks.push({
         id: 'deadline',
-        text: `"${dl.quote}" is a very short deadline for a ${kind}. Confirm it is realistic before agreeing.`,
+        text: `"${dl.quote || dl.value}" is a very short deadline for a ${hasComplex ? `feature-rich ${kind}` : kind}. Confirm it is realistic before agreeing.`,
       });
     }
   }
 
   const bg = byId.budget;
   if (fromRequest(bg) && bg.status === 'confirmed') {
-    const a = parseAmount(bg.quote);
-    if (a && ((a.currency === 'inr' && a.amount < 1000) || (a.currency === 'usd' && a.amount < 20))) {
+    const a = parseAmount(bg.quote || bg.value);
+    if (a && ((a.currency === 'inr' && a.amount < minInr) || (a.currency === 'usd' && a.amount < minUsd))) {
       risks.push({
         id: 'budget',
-        text: `"${bg.quote}" looks very low for a ${kind}. Check the amount and the currency with the client.`,
+        text: `"${bg.quote || bg.value}" looks very low for a ${hasComplex ? `feature-rich ${kind}` : kind}. Check the scope and budget with the client.`,
       });
     }
   }

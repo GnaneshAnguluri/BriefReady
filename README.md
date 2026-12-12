@@ -16,10 +16,11 @@ BriefReady is a React + Vite web app (with an optional `/api/analyze` Vercel ser
 - **Live analysis**: Fast Rules updates as you type. Smart AI waits for Create fresh brief. Changing the source hides the old result and generating a new brief resets edits and replies. Copy your edited brief first.
 - **Robust detection**: dates (20 Dec, 20th December, 20/12), durations (within 2 hours, 2-3 weeks, ek hafte mein, kal tak, before Diwali), budgets with typos and Indian units (10rupess, 15k, 1.5 lakh, 10 hazar), Hinglish phrasing.
 - **Project types**: Website, Mobile App, Logo & Branding, Social Media, Video, Content Writing (earliest mention wins).
-- **Risk checks**: flags unrealistic inputs (a website in 2 hours, a ₹10 budget, "like Amazon") so they are confirmed before agreeing.
+- **Risk checks**: flags unrealistic inputs scaled by project type and feature complexity (e.g., an Android app in 3 days, an e-commerce website for ₹4,000, or "like Amazon") so they are confirmed before agreeing.
 - **Hybrid Smart AI + Fast Rules**: Uses Google Gemini (`gemini-3.5-flash-lite` via `/api/analyze`) for natural-language extraction with strict code-side `quoteExists()` verification (No-Invention guardrail), and falls back automatically to local regex/phrase rules when offline or without an API key.
-- **Auto-save**: the brief survives a page refresh (stored in `localStorage` on your device).
-- **Tested**: `npm test` runs unit and corpus suites, including 41 realistic client messages, AI guardrail checks, quote-lock formatting, custom link prompts, and natural reply extraction.
+- **Multi-Brief Local History**: Save, switch between, and delete multiple client drafts in `localStorage` without losing edits.
+- **AI-Tailored Client Form**: Carries project-specific AI questions alongside fixed trilingual MCQs into the shareable `#form=` link and merges answers back into deliverables.
+- **Tested**: `npm test` runs 33 unit and corpus suites, including 41 realistic client messages, AI guardrail checks, context-aware risks, quote-lock formatting, custom link prompts, and natural reply extraction.
 
 ## External Services & AI Disclosure
 - **Smart AI Mode**: When `✨ Smart AI` is selected, the pasted client message is sent to `/api/analyze` (Google Gemini `gemini-3.5-flash-lite` with automatic model discovery) strictly to extract structured brief JSON. BriefReady does not store messages on any server, and every AI-extracted `Confirmed` requirement is verified verbatim against the original text in code.

@@ -19,9 +19,18 @@ export function smsUrl(to, text) {
 /**
  * Builds a short, readable client reply + machine-parseable [BR:...] code line.
  */
-export function buildClientReplyText({ ids, answers, followUps = {}, extra = '', lang = 'en' }) {
+export function buildClientReplyText({
+  ids,
+  answers,
+  followUps = {},
+  aiQuestions = [],
+  aiAnswers = {},
+  extra = '',
+  lang = 'en',
+}) {
   const lines = [];
   const codeParts = [];
+  const cleanCodeVal = (v) => String(v || '').replace(/[;=|\[\]]/g, ',').trim();
 
   for (const id of ids) {
     const val = answers[id];
@@ -51,6 +60,15 @@ export function buildClientReplyText({ ids, answers, followUps = {}, extra = '',
       lines.push(`${fLabel}: ${readable}`);
       codeParts.push(`${fId}=${val}`);
     }
+  }
+
+  for (const aq of aiQuestions) {
+    const ans = aiAnswers[aq.id];
+    if (!ans || !String(ans).trim()) continue;
+    const cleanAns = cleanCodeVal(ans);
+    if (!cleanAns) continue;
+    lines.push(`${aq.label}: ${cleanAns}`);
+    codeParts.push(`${aq.id}=${cleanAns}`);
   }
 
   const trimmedExtra = String(extra || '').trim();
@@ -144,7 +162,7 @@ export function parseReply(text) {
 /**
  * Merges parsed client reply into brief items and returns updated items, followUpDetails, and extraRequests.
  */
-export function mergeReplyIntoBrief(briefItems, replyText, { allowNatural = false } = {}) {
+export function mergeReplyIntoBrief(briefItems, replyText, { allowNatural = false, aiQuestions = [] } = {}) {
   const { parsed, extraLines, isFallback, error } = parseReply(replyText);
   if (!parsed && extraLines.length === 0) {
     if (allowNatural) {
@@ -210,6 +228,16 @@ export function mergeReplyIntoBrief(briefItems, replyText, { allowNatural = fals
               ? 'Login Method'
               : 'Budget Priority';
         followUpDetails.push({ id: fId, label, value: readable });
+      }
+    }
+    const aiQMap = Object.fromEntries((aiQuestions || []).map((q) => [q.id, q.label]));
+    for (const [k, vals] of Object.entries(parsed)) {
+      if (k.startsWith('ai_q_') && Array.isArray(vals) && vals.length > 0) {
+        followUpDetails.push({
+          id: k,
+          label: aiQMap[k] || 'Project detail',
+          value: vals.join(', '),
+        });
       }
     }
   }

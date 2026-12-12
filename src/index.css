@@ -564,3 +564,49 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
   .card { overflow-wrap: anywhere; }
   .card input { min-width: 0; }
 }
+
+.drafts-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.draft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 12.5px;
+  cursor: pointer;
+  max-width: 240px;
+}
+.draft-pill.on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+  font-weight: 600;
+}
+.draft-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draft-score {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.draft-del {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  opacity: 0.65;
+}
+.draft-del:hover { opacity: 1; }

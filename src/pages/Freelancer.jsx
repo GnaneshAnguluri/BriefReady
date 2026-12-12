@@ -30,15 +30,40 @@ const LANGS = [
 ];
 
 const STORE_KEY = 'briefready-enhanced:v2';
+const PROJECTS_KEY = 'briefready-projects:v1';
 const quotesOf = (it) => (it.quotes?.length ? it.quotes : it.quote ? [it.quote] : []);
 
-function loadSaved() {
+function makeBriefTitle(rawInput, projectType) {
+  const clean = String(rawInput || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return 'Blank brief';
+  const short = clean.length > 34 ? `${clean.slice(0, 34).trim()}…` : clean;
+  return projectType?.label ? `${projectType.label}: ${short}` : short;
+}
+
+function loadSavedProjects() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const rawList = localStorage.getItem(PROJECTS_KEY);
+    if (rawList) {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed?.list) && parsed.list.length > 0) {
+        return parsed;
+      }
+    }
+    const legacyRaw = localStorage.getItem(STORE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw);
+      if (legacy) {
+        const id = 'brief_1';
+        return {
+          activeId: id,
+          list: [{ id, title: makeBriefTitle(legacy.rawInput, legacy.projectType), score: 0, ...legacy }],
+        };
+      }
+    }
   } catch {
-    return null;
+    /* ignore corrupted storage */
   }
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -273,27 +298,54 @@ function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, original
 /* ------------------------------------------------------------------ */
 
 export default function Freelancer() {
-  const saved = useRef(loadSaved()).current;
-  const startText = saved?.originalText ?? SAMPLES[0].text;
+  const initialStore = useRef(loadSavedProjects()).current;
+  const initialProject =
+    initialStore?.list?.find((p) => p.id === initialStore.activeId) || initialStore?.list?.[0] || null;
 
-  const [rawInput, setRawInput] = useState(saved?.rawInput ?? startText);
+  const [projects, setProjects] = useState(() => {
+    if (initialStore?.list?.length) return initialStore.list;
+    const starter = analyzeMessage(SAMPLES[0].text);
+    return [
+      {
+        id: 'brief_1',
+        title: makeBriefTitle(SAMPLES[0].text, starter.projectType),
+        score: 0,
+        rawInput: SAMPLES[0].text,
+        originalText: starter.originalText,
+        projectType: starter.projectType,
+        customQuestions: [],
+        analysisMode: 'rules',
+        engineMode: 'ai',
+        items: starter.items,
+        questionEdits: {},
+        followUpDetails: [],
+        extraRequests: [],
+        phone: '',
+      },
+    ];
+  });
+  const [activeProjectId, setActiveProjectId] = useState(() => initialProject?.id || 'brief_1');
+
+  const startText = initialProject?.originalText ?? SAMPLES[0].text;
+
+  const [rawInput, setRawInput] = useState(initialProject?.rawInput ?? startText);
   const [analysis, setAnalysis] = useState(() => {
     const base = analyzeMessage(startText);
-    if (saved?.projectType) {
+    if (initialProject?.projectType) {
       return {
         ...base,
-        projectType: saved.projectType,
-        activeSlots: saved.items?.map(({ id, label, weight }) => ({ id, label, weight })) ?? base.activeSlots,
-        customQuestions: saved.customQuestions || [],
-        mode: saved.analysisMode || 'rules',
+        projectType: initialProject.projectType,
+        activeSlots: initialProject.items?.map(({ id, label, weight }) => ({ id, label, weight })) ?? base.activeSlots,
+        customQuestions: initialProject.customQuestions || [],
+        mode: initialProject.analysisMode || 'rules',
       };
     }
     return base;
   });
-  const [items, setItems] = useState(() => saved?.items ?? analysis.items);
+  const [items, setItems] = useState(() => initialProject?.items ?? analysis.items);
 
   // Smart AI Mode & optional local Gemini API key (BYOK)
-  const [engineMode, setEngineMode] = useState(saved?.engineMode ?? 'ai');
+  const [engineMode, setEngineMode] = useState(initialProject?.engineMode ?? 'ai');
   const [rightTab, setRightTab] = useState('all');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isMergingReply, setIsMergingReply] = useState(false);
@@ -304,16 +356,16 @@ export default function Freelancer() {
   );
   const [activeId, setActiveId] = useState(null);
 
-  const [questionEdits, setQuestionEdits] = useState(saved?.questionEdits ?? {});
+  const [questionEdits, setQuestionEdits] = useState(initialProject?.questionEdits ?? {});
   const [lang, setLang] = useState('en');
-  const [phone, setPhone] = useState(saved?.phone ?? '');
+  const [phone, setPhone] = useState(initialProject?.phone ?? '');
   const [link, setLink] = useState('');
   const [linkOpen, setLinkOpen] = useState(false);
 
   const [replyInput, setReplyInput] = useState('');
   const [replyNotice, setReplyNotice] = useState(null);
-  const [followUpDetails, setFollowUpDetails] = useState(saved?.followUpDetails ?? []);
-  const [extraRequests, setExtraRequests] = useState(saved?.extraRequests ?? []);
+  const [followUpDetails, setFollowUpDetails] = useState(initialProject?.followUpDetails ?? []);
+  const [extraRequests, setExtraRequests] = useState(initialProject?.extraRequests ?? []);
 
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
@@ -334,34 +386,44 @@ export default function Freelancer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawInput, engineMode]);
 
-  /* ---------- auto-save on this device ---------- */
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORE_KEY,
-        JSON.stringify({
-          rawInput,
-          originalText: analysis.originalText,
-          projectType: analysis.projectType,
-          customQuestions: analysis.customQuestions || [],
-          analysisMode: analysis.mode || 'rules',
-          engineMode,
-          items,
-          questionEdits,
-          followUpDetails,
-          extraRequests,
-          phone,
-        })
-      );
-    } catch {
-      /* storage unavailable: the app still works without it */
-    }
-  }, [rawInput, analysis.originalText, analysis.projectType, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
-
   /* ---------- derived ---------- */
   const statesMap = useMemo(() => Object.fromEntries(items.map((it) => [it.id, it])), [items]);
   const score = useMemo(() => clarity(analysis.activeSlots, statesMap), [analysis.activeSlots, statesMap]);
   const light = trafficLight(score);
+
+  /* ---------- auto-save multi-brief history on this device ---------- */
+  useEffect(() => {
+    const snapshot = {
+      id: activeProjectId,
+      title: makeBriefTitle(rawInput, analysis.projectType),
+      score,
+      updatedAt: Date.now(),
+      rawInput,
+      originalText: analysis.originalText,
+      projectType: analysis.projectType,
+      customQuestions: analysis.customQuestions || [],
+      analysisMode: analysis.mode || 'rules',
+      engineMode,
+      items,
+      questionEdits,
+      followUpDetails,
+      extraRequests,
+      phone,
+    };
+    setProjects((prev) => {
+      const exists = prev.some((p) => p.id === activeProjectId);
+      const next = exists
+        ? prev.map((p) => (p.id === activeProjectId ? snapshot : p))
+        : [snapshot, ...prev].slice(0, 15);
+      try {
+        localStorage.setItem(PROJECTS_KEY, JSON.stringify({ activeId: activeProjectId, list: next }));
+        localStorage.setItem(STORE_KEY, JSON.stringify(snapshot));
+      } catch {
+        /* storage unavailable: the app still works without it */
+      }
+      return next;
+    });
+  }, [activeProjectId, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
 
   const groups = useMemo(
     () => ({
@@ -511,10 +573,86 @@ export default function Freelancer() {
     notify('Confirmed: the words were found in the client’s message');
   }
 
+  function switchBrief(proj) {
+    invalidate();
+    setActiveProjectId(proj.id);
+    setRawInput(proj.rawInput ?? '');
+    const base = analyzeMessage(proj.originalText ?? proj.rawInput ?? '');
+    setAnalysis({
+      ...base,
+      projectType: proj.projectType || base.projectType,
+      activeSlots: proj.items?.map(({ id, label, weight }) => ({ id, label, weight })) ?? base.activeSlots,
+      customQuestions: proj.customQuestions || [],
+      mode: proj.analysisMode || 'rules',
+    });
+    setItems(proj.items ?? base.items);
+    setEngineMode(proj.engineMode ?? engineMode);
+    setQuestionEdits(proj.questionEdits ?? {});
+    setFollowUpDetails(proj.followUpDetails ?? []);
+    setExtraRequests(proj.extraRequests ?? []);
+    setPhone(proj.phone ?? '');
+    setLink('');
+    setActiveId(null);
+    setReplyNotice(null);
+    setReplyInput('');
+  }
+
+  function createNewBrief() {
+    invalidate();
+    const newId = `brief_${Date.now()}`;
+    const empty = analyzeMessage('');
+    const fresh = {
+      id: newId,
+      title: 'Blank brief',
+      score: 0,
+      updatedAt: Date.now(),
+      rawInput: '',
+      originalText: '',
+      projectType: empty.projectType,
+      customQuestions: [],
+      analysisMode: 'rules',
+      engineMode,
+      items: empty.items,
+      questionEdits: {},
+      followUpDetails: [],
+      extraRequests: [],
+      phone,
+    };
+    setProjects((prev) => [fresh, ...prev].slice(0, 15));
+    setActiveProjectId(newId);
+    setRawInput('');
+    setAnalysis(empty);
+    setItems(empty.items);
+    setQuestionEdits({});
+    setFollowUpDetails([]);
+    setExtraRequests([]);
+    setLink('');
+    setActiveId(null);
+    setReplyNotice(null);
+    setReplyInput('');
+  }
+
+  function deleteBrief(id, e) {
+    e.stopPropagation();
+    if (projects.length <= 1) return;
+    const remaining = projects.filter((p) => p.id !== id);
+    setProjects(remaining);
+    if (id === activeProjectId && remaining[0]) {
+      switchBrief(remaining[0]);
+    } else {
+      try {
+        localStorage.setItem(PROJECTS_KEY, JSON.stringify({ activeId: activeProjectId, list: remaining }));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
   async function mergeReply() {
+    const aiQs = analysis.customQuestions || [];
     const parsedCheck = parseReply(replyInput);
     if (parsedCheck.parsed || parsedCheck.extraLines.length > 0) {
-      const res = mergeReplyIntoBrief(items, replyInput);
+      const res = mergeReplyIntoBrief(items, replyInput, { aiQuestions: aiQs });
       const before = items.filter((it) => it.status === 'confirmed').length;
       const after = res.items.filter((it) => it.status === 'confirmed').length;
       setItems(res.items);
@@ -525,6 +663,8 @@ export default function Freelancer() {
         text: res.isFallback
           ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
           : `Reply merged: ${after - before} item(s) moved to Confirmed${
+              res.followUpDetails.length ? `, ${res.followUpDetails.length} detail(s) added` : ''
+            }${
               res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
             }.`,
       });
@@ -595,17 +735,26 @@ export default function Freelancer() {
     URL.revokeObjectURL(url);
   }
 
+  const aiQuestionsList = useMemo(
+    () =>
+      (analysis.customQuestions || []).map((q) => ({
+        ...q,
+        text: questionEdits[q.id] ?? q.defaultText,
+      })),
+    [analysis.customQuestions, questionEdits]
+  );
+
   const generatedFormUrl = useMemo(() => {
-    if (picked.length === 0) return '';
+    if (picked.length === 0 && aiQuestionsList.length === 0) return '';
     const quotes = Object.fromEntries(
       picked.filter((p) => p.reason === 'unclear' && p.quote).map((p) => [p.id, p.quote])
     );
-    return makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits);
-  }, [picked, lang, phone, questionEdits]);
+    return makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits, aiQuestionsList);
+  }, [picked, lang, phone, questionEdits, aiQuestionsList]);
 
   const formInviteMsg = useMemo(
-    () => (generatedFormUrl ? formatFormInviteMessage(generatedFormUrl, picked.length) : ''),
-    [generatedFormUrl, picked.length]
+    () => (generatedFormUrl ? formatFormInviteMessage(generatedFormUrl, picked.length + aiQuestionsList.length) : ''),
+    [generatedFormUrl, picked.length, aiQuestionsList.length]
   );
 
   function generateLink() {
@@ -645,6 +794,36 @@ export default function Freelancer() {
           <li><span>3</span>Ask the client, then copy</li>
         </ol>
       </header>
+
+      <div className="drafts-bar" aria-label="Saved briefs">
+        <span className="small muted" style={{ fontWeight: 600 }}>Saved briefs ({projects.length}):</span>
+        <button type="button" className="chip active" onClick={createNewBrief}>
+          + New brief
+        </button>
+        {projects.map((p) => (
+          <div
+            key={p.id}
+            className={`draft-pill ${p.id === activeProjectId ? 'on' : ''}`}
+            onClick={() => p.id !== activeProjectId && switchBrief(p)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => e.key === 'Enter' && p.id !== activeProjectId && switchBrief(p)}
+          >
+            <span className="draft-title">{p.title || 'Untitled brief'}</span>
+            <span className="draft-score">{p.score ?? 0}%</span>
+            {projects.length > 1 && (
+              <button
+                type="button"
+                className="draft-del"
+                aria-label={`Delete ${p.title || 'brief'}`}
+                onClick={(e) => deleteBrief(p.id, e)}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
 
       <main className="layout">
         {/* ---------------- LEFT ---------------- */}

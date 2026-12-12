@@ -6,7 +6,7 @@
  * The link keeps the current path, so it also works when the app is deployed
  * under a sub-path (e.g. GitHub Pages).
  */
-export function makeLink(ids, lang = 'en', to = '', quotes = {}, customPrompts = {}) {
+export function makeLink(ids, lang = 'en', to = '', quotes = {}, customPrompts = {}, aiQuestions = []) {
   const cleanTo = String(to || '').replace(/[^\d]/g, '');
   const base =
     typeof window !== 'undefined' && window.location
@@ -24,6 +24,18 @@ export function makeLink(ids, lang = 'en', to = '', quotes = {}, customPrompts =
     Object.entries(customPrompts || {}).filter(([id, v]) => ids.includes(id) && typeof v === 'string' && v.trim())
   );
   if (Object.keys(ed).length > 0) p.set('ed', JSON.stringify(ed));
+  const aiq = (aiQuestions || [])
+    .filter((item) => item && item.text && String(item.text).trim())
+    .slice(0, 2)
+    .map((item, idx) => ({
+      i: String(item.id || `ai_q_${idx + 1}`).slice(0, 24),
+      l: String(item.label || 'Project detail').slice(0, 40),
+      q: String(item.text).trim().slice(0, 180),
+      o: Array.isArray(item.options)
+        ? item.options.filter((opt) => typeof opt === 'string' && opt.trim()).slice(0, 4).map((opt) => opt.slice(0, 50))
+        : [],
+    }));
+  if (aiq.length > 0) p.set('aiq', JSON.stringify(aiq));
   return `${base}#${p.toString()}`;
 }
 
@@ -36,7 +48,7 @@ export function readLink(hashStr) {
         : '';
 
   if (!rawHash || !rawHash.includes('form=')) {
-    return { isForm: false, ids: [], lang: 'en', to: '', quotes: {}, customPrompts: {} };
+    return { isForm: false, ids: [], lang: 'en', to: '', quotes: {}, customPrompts: {}, aiQuestions: [] };
   }
 
   const p = new URLSearchParams(rawHash.replace(/^#/, ''));
@@ -69,6 +81,24 @@ export function readLink(hashStr) {
     customPrompts = {};
   }
 
+  let aiQuestions = [];
+  try {
+    const parsedAiq = JSON.parse(p.get('aiq') || '[]');
+    if (Array.isArray(parsedAiq)) {
+      aiQuestions = parsedAiq
+        .filter((x) => x && typeof x.q === 'string' && x.q.trim())
+        .slice(0, 2)
+        .map((x, idx) => ({
+          id: typeof x.i === 'string' && x.i.trim() ? x.i.trim() : `ai_q_${idx + 1}`,
+          label: typeof x.l === 'string' && x.l.trim() ? x.l.trim() : 'Project detail',
+          text: x.q.trim(),
+          options: Array.isArray(x.o) ? x.o.filter((opt) => typeof opt === 'string' && opt.trim()).slice(0, 4) : [],
+        }));
+    }
+  } catch {
+    aiQuestions = [];
+  }
+
   return {
     isForm: true,
     ids,
@@ -76,5 +106,6 @@ export function readLink(hashStr) {
     to: p.get('to') || '',
     quotes,
     customPrompts,
+    aiQuestions,
   };
 }

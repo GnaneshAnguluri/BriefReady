@@ -483,5 +483,42 @@ test('Explicit counts retained, optional or excluded items skipped', () => {
   assert.equal(res.states.counts,undefined);
 });
 
+test('Context-aware risk thresholds scale by project type and features', async () => {
+  const { findRisks } = await import('../src/engine/risks.js');
+  const appShort = analyzeMessage('Build an Android app in 3 days');
+  assert.ok(findRisks(appShort.projectType, appShort.items).some((x) => x.id === 'deadline'));
+
+  const ecomCheap = analyzeMessage('Website with UPI payment and login, budget Rs 4000');
+  assert.ok(findRisks(ecomCheap.projectType, ecomCheap.items).some((x) => x.id === 'budget'));
+
+  const simpleLogo = analyzeMessage('Minimalist logo, Rs 1500, 3 days');
+  assert.deepEqual(findRisks(simpleLogo.projectType, simpleLogo.items), []);
+});
+
+test('AI customQuestions round-trip through ClientForm link and reply merge', async () => {
+  const { makeLink } = await import('../src/engine/link.js');
+  const aiQs = [{ id: 'ai_q_1', label: 'Delivery', text: 'Need delivery slots?', options: ['Yes', 'Pickup only'] }];
+  const url = makeLink(['deadline'], 'en', '919876543210', {}, {}, aiQs);
+  const hash = '#' + url.split('#')[1];
+  const decoded = readLink(hash);
+  assert.equal(decoded.aiQuestions.length, 1);
+  assert.equal(decoded.aiQuestions[0].label, 'Delivery');
+
+  const replyText = buildClientReplyText({
+    ids: ['deadline'],
+    answers: { deadline: '2_4w' },
+    aiQuestions: decoded.aiQuestions,
+    aiAnswers: { ai_q_1: 'Pickup only' },
+    lang: 'en',
+  });
+  const base = analyzeMessage('Build a website');
+  const merged = mergeReplyIntoBrief(base.items, replyText, { aiQuestions: decoded.aiQuestions });
+  assert.equal(merged.followUpDetails.length, 1);
+  assert.equal(merged.followUpDetails[0].label, 'Delivery');
+  assert.equal(merged.followUpDetails[0].value, 'Pickup only');
+  const deliv = buildDeliverables(merged.items, merged.followUpDetails, merged.extraRequests);
+  assert.ok(deliv.confirmedDeliverables.some((d) => d.text === 'Delivery: Pickup only'));
+});
+
 await chain;
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} test suites passed!`);

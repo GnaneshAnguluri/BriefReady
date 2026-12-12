@@ -20,6 +20,7 @@ export default function App() {
         to={route.to}
         quotes={route.quotes}
         customPrompts={route.customPrompts}
+        aiQuestions={route.aiQuestions}
       />
     );
   }
