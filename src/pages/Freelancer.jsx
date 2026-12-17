@@ -1440,7 +1440,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                       aria-label={`Rename ${p.title || 'brief'}`}
                       onClick={(e) => startRename(p, e)}
                     >
-                      ✎
+                      ✎ Rename
                     </button>
                     <button
                       type="button"
@@ -1449,7 +1449,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                       aria-label={`Delete ${p.title || 'brief'}`}
                       onClick={(e) => deleteBrief(p.id, e)}
                     >
-                      ×
+                      🗑 Delete
                     </button>
                   </div>
                 </div>

@@ -824,10 +824,8 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
   align-content: start;
 }
 .sidebar-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  display: grid;
+  gap: 6px;
   padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid transparent;
@@ -865,30 +863,29 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
   color: var(--text-3);
 }
 .sidebar-actions {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+  gap: 6px;
 }
 .sidebar-act, .sidebar-del {
-  background: none;
-  border: none;
-  color: var(--text-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-  padding: 3px 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 3px 8px;
   border-radius: 6px;
-  opacity: 0.7;
 }
 .sidebar-act:hover {
-  opacity: 1;
   color: var(--primary);
+  border-color: var(--primary);
   background: var(--primary-soft);
 }
 .sidebar-del:hover {
-  opacity: 1;
   color: var(--bad);
+  border-color: var(--bad-line);
   background: var(--bad-bg);
 }
 .sidebar-rename-input {
