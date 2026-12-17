@@ -394,6 +394,9 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarQuery, setSidebarQuery] = useState('');
+  const [customTitle, setCustomTitle] = useState(() => initialProject?.customTitle || null);
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const [cloudSyncMode, setCloudSyncMode] = useState('local');
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
@@ -425,7 +428,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
       id: activeProjectId,
       rid,
       lastAutoReplyAt,
-      title: makeBriefTitle(rawInput, analysis.projectType),
+      customTitle,
+      title: customTitle || makeBriefTitle(rawInput, analysis.projectType),
       score,
       updatedAt: Date.now(),
       rawInput,
@@ -457,7 +461,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
       }
       return next;
     });
-  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, extraDecisions, approval, phone]);
+  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, customTitle, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, extraDecisions, approval, phone]);
 
   /* ---------- optional cloud brief sync for signed-in accounts ---------- */
   const cloudHydratedRef = useRef(false);
@@ -711,6 +715,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
   function switchBrief(proj) {
     invalidate();
     setActiveProjectId(proj.id);
+    setCustomTitle(proj.customTitle || null);
+    setRenamingId(null);
     setRid(proj.rid || makeReplyId());
     setLastAutoReplyAt(proj.lastAutoReplyAt || 0);
     processedRelayKeysRef.current = new Set();
@@ -748,6 +754,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
       id: newId,
       rid: nextRid,
       lastAutoReplyAt: 0,
+      customTitle: null,
       title: 'Blank brief',
       score: 0,
       updatedAt: Date.now(),
@@ -766,6 +773,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     };
     setProjects((prev) => [fresh, ...prev].slice(0, 15));
     setActiveProjectId(newId);
+    setCustomTitle(null);
+    setRenamingId(null);
     setRid(nextRid);
     setLastAutoReplyAt(0);
     processedRelayKeysRef.current = new Set();
@@ -785,9 +794,76 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     setReplyInput('');
   }
 
+  function startRename(proj, e) {
+    e?.stopPropagation();
+    setRenamingId(proj.id);
+    setRenameDraft(proj.customTitle || proj.title || '');
+  }
+
+  function commitRename(id) {
+    const trimmed = renameDraft.trim().slice(0, 60);
+    if (id === activeProjectId) {
+      setCustomTitle(trimmed || null);
+    }
+    setProjects((prev) => {
+      const next = prev.map((p) => {
+        if (p.id !== id) return p;
+        return {
+          ...p,
+          customTitle: trimmed || null,
+          title: trimmed || makeBriefTitle(p.rawInput, p.projectType),
+        };
+      });
+      try {
+        localStorage.setItem(storageCfg.projectsKey, JSON.stringify({ activeId: activeProjectId, list: next }));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+    setRenamingId(null);
+    notify(trimmed ? `Renamed to "${trimmed}"` : 'Session name reset');
+  }
+
   function deleteBrief(id, e) {
     e.stopPropagation();
-    if (projects.length <= 1) return;
+    if (renamingId === id) setRenamingId(null);
+    if (projects.length <= 1) {
+      const newId = `brief_${Date.now()}`;
+      const nextRid = makeReplyId();
+      const empty = analyzeMessage('');
+      const fresh = {
+        id: newId,
+        rid: nextRid,
+        lastAutoReplyAt: 0,
+        customTitle: null,
+        title: 'Blank brief',
+        score: 0,
+        updatedAt: Date.now(),
+        rawInput: '',
+        originalText: '',
+        projectType: empty.projectType,
+        customQuestions: [],
+        analysisMode: 'rules',
+        engineMode,
+        items: empty.items,
+        questionEdits: {},
+        followUpDetails: [],
+        extraRequests: [],
+        extraDecisions: {},
+        approval: null,
+        phone,
+      };
+      setProjects([fresh]);
+      switchBrief(fresh);
+      try {
+        localStorage.setItem(storageCfg.projectsKey, JSON.stringify({ activeId: newId, list: [fresh] }));
+      } catch {
+        /* ignore */
+      }
+      notify('Client history cleared');
+      return;
+    }
     const remaining = projects.filter((p) => p.id !== id);
     setProjects(remaining);
     if (id === activeProjectId && remaining[0]) {
@@ -799,6 +875,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
         /* ignore */
       }
     }
+    notify('Client session deleted');
   }
 
   const processedRelayKeysRef = useRef(new Set());
@@ -1320,7 +1397,34 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                   onClick={() => p.id !== activeProjectId && switchBrief(p)}
                 >
                   <div className="sidebar-item-main">
-                    <div className="sidebar-item-title">{p.title || 'Untitled brief'}</div>
+                    {renamingId === p.id ? (
+                      <input
+                        type="text"
+                        className="sidebar-rename-input"
+                        value={renameDraft}
+                        autoFocus
+                        aria-label="Rename client session"
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitRename(p.id);
+                          } else if (e.key === 'Escape') {
+                            setRenamingId(null);
+                          }
+                        }}
+                        onBlur={() => commitRename(p.id)}
+                      />
+                    ) : (
+                      <div
+                        className="sidebar-item-title"
+                        onDoubleClick={(e) => startRename(p, e)}
+                        title={p.title || 'Untitled brief'}
+                      >
+                        {p.title || 'Untitled brief'}
+                      </div>
+                    )}
                     <div className="sidebar-item-meta">
                       <span>{p.projectType?.label || 'Brief'}</span>
                       <span>·</span>
@@ -1328,16 +1432,26 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                       {p.approval && <span title={`Approved on ${p.approval.approvedDate}`}>· 🔒</span>}
                     </div>
                   </div>
-                  {projects.length > 1 && (
+                  <div className="sidebar-actions">
+                    <button
+                      type="button"
+                      className="sidebar-act"
+                      title="Rename client session"
+                      aria-label={`Rename ${p.title || 'brief'}`}
+                      onClick={(e) => startRename(p, e)}
+                    >
+                      ✎
+                    </button>
                     <button
                       type="button"
                       className="sidebar-del"
+                      title={projects.length > 1 ? 'Delete client session' : 'Clear client history'}
                       aria-label={`Delete ${p.title || 'brief'}`}
                       onClick={(e) => deleteBrief(p.id, e)}
                     >
                       ×
                     </button>
-                  )}
+                  </div>
                 </div>
               ))
             )}

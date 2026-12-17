@@ -864,21 +864,38 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
   font-size: 11.5px;
   color: var(--text-3);
 }
-.sidebar-del {
+.sidebar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.sidebar-act, .sidebar-del {
   background: none;
   border: none;
   color: var(--text-3);
   cursor: pointer;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 3px 5px;
   border-radius: 6px;
-  opacity: 0.6;
+  opacity: 0.7;
+}
+.sidebar-act:hover {
+  opacity: 1;
+  color: var(--primary);
+  background: var(--primary-soft);
 }
 .sidebar-del:hover {
   opacity: 1;
   color: var(--bad);
   background: var(--bad-bg);
+}
+.sidebar-rename-input {
+  width: 100%;
+  font-size: 13px !important;
+  padding: 3px 7px !important;
+  border-radius: 6px !important;
 }
 .sidebar-foot {
   padding: 12px 14px;
