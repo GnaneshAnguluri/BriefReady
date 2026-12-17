@@ -311,7 +311,7 @@ function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, original
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
-export default function Freelancer({ user = null, onSignOut = null, onOpenAuth = null }) {
+export default function Freelancer({ user = null, sessionToken = '', onSignOut = null, onOpenAuth = null }) {
   const storageCfg = useRef(getProjectsStorageKey(user)).current;
   const initialStore = useRef(loadSavedProjects(storageCfg)).current;
   const initialProject =
@@ -392,6 +392,9 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
   const [approval, setApproval] = useState(() => initialProject?.approval || null);
   const [changeRequestInput, setChangeRequestInput] = useState('');
 
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarQuery, setSidebarQuery] = useState('');
+  const [cloudSyncMode, setCloudSyncMode] = useState('local');
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
 
@@ -455,6 +458,64 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       return next;
     });
   }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, extraDecisions, approval, phone]);
+
+  /* ---------- optional cloud brief sync for signed-in accounts ---------- */
+  const cloudHydratedRef = useRef(false);
+  useEffect(() => {
+    if (!user || user.isGuest || !sessionToken || sessionToken === 'local') {
+      setCloudSyncMode('local');
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/briefs', {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => null);
+        if (cancelled || !data) return;
+        setCloudSyncMode(data.mode || 'memory');
+        if (Array.isArray(data.list) && data.list.length > 0 && !initialStore?.list?.length) {
+          setProjects(data.list);
+          const target = data.list.find((p) => p.id === data.activeId) || data.list[0];
+          if (target) switchBrief(target);
+        }
+      } catch {
+        /* offline: localStorage continues working */
+      } finally {
+        cloudHydratedRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, sessionToken]);
+
+  useEffect(() => {
+    if (!user || user.isGuest || !sessionToken || sessionToken === 'local') return undefined;
+    if (!cloudHydratedRef.current) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/briefs', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({ activeId: activeProjectId, list: projects }),
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.mode) setCloudSyncMode(data.mode);
+        }
+      } catch {
+        /* ignore offline sync errors */
+      }
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [projects, activeProjectId, user, sessionToken]);
 
   const groups = useMemo(
     () => ({
@@ -1203,11 +1264,144 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     originalText: analysis.originalText,
   };
 
+  const filteredProjects = useMemo(() => {
+    const q = sidebarQuery.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        String(p.title || '').toLowerCase().includes(q) ||
+        String(p.rawInput || '').toLowerCase().includes(q) ||
+        String(p.projectType?.label || '').toLowerCase().includes(q)
+    );
+  }, [projects, sidebarQuery]);
+
   /* ---------- render ---------- */
   return (
+    <div className={`workspace-shell ${sidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
+      {sidebarOpen && (
+        <aside className="client-sidebar" aria-label="Client briefs sidebar">
+          <div className="sidebar-head">
+            <div className="sidebar-head-row">
+              <span className="sidebar-title">Clients ({projects.length})</span>
+              <button
+                type="button"
+                className="sidebar-close"
+                aria-label="Close sidebar"
+                title="Close sidebar"
+                onClick={() => setSidebarOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={createNewBrief}>
+              + New client brief
+            </button>
+            <input
+              type="text"
+              className="sidebar-search"
+              value={sidebarQuery}
+              onChange={(e) => setSidebarQuery(e.target.value)}
+              placeholder="Search clients or briefs…"
+              aria-label="Search client briefs"
+            />
+          </div>
+
+          <div className="sidebar-list" role="list">
+            {filteredProjects.length === 0 ? (
+              <p className="small muted" style={{ padding: 10 }}>
+                No matching client briefs.
+              </p>
+            ) : (
+              filteredProjects.map((p) => (
+                <div
+                  key={p.id}
+                  role="listitem"
+                  className={`sidebar-item ${p.id === activeProjectId ? 'on' : ''}`}
+                  onClick={() => p.id !== activeProjectId && switchBrief(p)}
+                >
+                  <div className="sidebar-item-main">
+                    <div className="sidebar-item-title">{p.title || 'Untitled brief'}</div>
+                    <div className="sidebar-item-meta">
+                      <span>{p.projectType?.label || 'Brief'}</span>
+                      <span>·</span>
+                      <span>{p.score ?? 0}%</span>
+                      {p.approval && <span title={`Approved on ${p.approval.approvedDate}`}>· 🔒</span>}
+                    </div>
+                  </div>
+                  {projects.length > 1 && (
+                    <button
+                      type="button"
+                      className="sidebar-del"
+                      aria-label={`Delete ${p.title || 'brief'}`}
+                      onClick={(e) => deleteBrief(p.id, e)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          {user && (
+            <div className="sidebar-foot">
+              <div className="sidebar-user">
+                <div className="sidebar-user-info">
+                  <span className="account-avatar" aria-hidden="true">
+                    {getInitials(user.name)}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="account-name">{user.name}</div>
+                    <div className="sidebar-user-email">
+                      {user.email || 'Guest session'}
+                    </div>
+                  </div>
+                </div>
+                {user.isGuest && onOpenAuth ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => onOpenAuth('signin')}
+                  >
+                    Sign In
+                  </button>
+                ) : (
+                  onSignOut && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={onSignOut}
+                    >
+                      Sign out
+                    </button>
+                  )
+                )}
+              </div>
+              <div className="small muted">
+                {cloudSyncMode === 'redis'
+                  ? '● Cloud DB synced (Redis)'
+                  : cloudSyncMode === 'memory'
+                    ? '● Browser + session relay'
+                    : '● Saved locally in browser'}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
+
     <div className="app">
       <header className="topbar">
         <div className="brand">
+          {!sidebarOpen && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-label="Open clients sidebar"
+              onClick={() => setSidebarOpen(true)}
+            >
+              ☰ Clients ({projects.length})
+            </button>
+          )}
           <div className="brand-mark">BR</div>
           <div>
             <h1>BriefReady</h1>
@@ -1251,36 +1445,6 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
           )}
         </div>
       </header>
-
-      <div className="drafts-bar" aria-label="Saved briefs">
-        <span className="small muted" style={{ fontWeight: 600 }}>Saved briefs ({projects.length}):</span>
-        <button type="button" className="chip active" onClick={createNewBrief}>
-          + New brief
-        </button>
-        {projects.map((p) => (
-          <div
-            key={p.id}
-            className={`draft-pill ${p.id === activeProjectId ? 'on' : ''}`}
-            onClick={() => p.id !== activeProjectId && switchBrief(p)}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => e.key === 'Enter' && p.id !== activeProjectId && switchBrief(p)}
-          >
-            <span className="draft-title">{p.title || 'Untitled brief'}</span>
-            <span className="draft-score">{p.score ?? 0}%</span>
-            {projects.length > 1 && (
-              <button
-                type="button"
-                className="draft-del"
-                aria-label={`Delete ${p.title || 'brief'}`}
-                onClick={(e) => deleteBrief(p.id, e)}
-              >
-                ×
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
 
       <main className="layout">
         {/* ---------------- LEFT ---------------- */}
@@ -2157,6 +2321,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       <div className={`toast ${toast ? 'show' : ''}`} role="status" aria-live="polite">
         {toast}
       </div>
+    </div>
     </div>
   );
 }

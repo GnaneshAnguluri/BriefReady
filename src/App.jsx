@@ -86,6 +86,7 @@ export default function App() {
     <Freelancer
       key={session.user.id}
       user={session.user}
+      sessionToken={session.token || ''}
       onSignOut={() => {
         signOut();
         setSession(null);

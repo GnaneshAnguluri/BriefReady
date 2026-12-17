@@ -40,7 +40,7 @@ function signToken(user) {
   return `${body}.${sig}`;
 }
 
-function verifyToken(token) {
+export function verifyToken(token) {
   if (typeof token !== 'string' || !token.includes('.')) return null;
   const [body, sig] = token.split('.');
   if (!body || !sig) return null;

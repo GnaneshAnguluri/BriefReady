@@ -807,5 +807,60 @@ test('PDF generator produces valid PDF 1.4 with approval date, checklist, and Ch
   assert.ok(pdfText.includes('blog page bhi chahiye'));
 });
 
+test('Cloud briefs API (/api/briefs) authenticates token and isolates briefs per user', async () => {
+  const { default: authHandler } = await import('../api/auth.js');
+  const { default: briefsHandler } = await import('../api/briefs.js');
+  const mockRes = () => {
+    const out = { statusCode: 200, body: null, headers: {} };
+    return {
+      out,
+      setHeader(k, v) {
+        out.headers[k] = v;
+      },
+      status(code) {
+        out.statusCode = code;
+        return {
+          json(obj) {
+            out.body = obj;
+          },
+        };
+      },
+    };
+  };
+
+  const rUnauth = mockRes();
+  await briefsHandler({ method: 'GET', headers: {} }, rUnauth);
+  assert.equal(rUnauth.out.statusCode, 401);
+
+  const email = `briefs_${Date.now()}@example.com`;
+  const rSignup = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'signup', name: 'Tamanna', email, password: 'password123' } },
+    rSignup
+  );
+  const token = rSignup.out.body.token;
+
+  const rSave = mockRes();
+  await briefsHandler(
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: { activeId: 'b1', list: [{ id: 'b1', title: 'Bakery site', score: 80 }] },
+    },
+    rSave
+  );
+  assert.equal(rSave.out.statusCode, 200);
+  assert.equal(rSave.out.body.ok, true);
+
+  const rGet = mockRes();
+  await briefsHandler(
+    { method: 'GET', headers: { authorization: `Bearer ${token}` } },
+    rGet
+  );
+  assert.equal(rGet.out.statusCode, 200);
+  assert.equal(rGet.out.body.activeId, 'b1');
+  assert.equal(rGet.out.body.list[0].title, 'Bakery site');
+});
+
 await chain;
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} test suites passed!`);

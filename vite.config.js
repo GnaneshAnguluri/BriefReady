@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import replyHandler from './api/reply.js';
 import authHandler from './api/auth.js';
+import briefsHandler from './api/briefs.js';
 
 function mountApiMiddleware(middlewares, path, handler) {
   middlewares.use(path, (req, res, next) => {
@@ -40,6 +41,7 @@ function localApiRelayPlugin() {
     configureServer(server) {
       mountApiMiddleware(server.middlewares, '/api/reply', replyHandler);
       mountApiMiddleware(server.middlewares, '/api/auth', authHandler);
+      mountApiMiddleware(server.middlewares, '/api/briefs', briefsHandler);
     },
   };
 }
