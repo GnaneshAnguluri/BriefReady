@@ -652,7 +652,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     setActiveProjectId(proj.id);
     setRid(proj.rid || makeReplyId());
     setLastAutoReplyAt(proj.lastAutoReplyAt || 0);
-    lastAutoKeyRef.current = '';
+    processedRelayKeysRef.current = new Set();
     setAutoFallbackReason(null);
     setRawInput(proj.rawInput ?? '');
     const base = analyzeMessage(proj.originalText ?? proj.rawInput ?? '');
@@ -707,7 +707,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     setActiveProjectId(newId);
     setRid(nextRid);
     setLastAutoReplyAt(0);
-    lastAutoKeyRef.current = '';
+    processedRelayKeysRef.current = new Set();
     setAutoFallbackReason(null);
     setRawInput('');
     setAnalysis(empty);
@@ -740,7 +740,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     }
   }
 
-  const lastAutoKeyRef = useRef('');
+  const processedRelayKeysRef = useRef(new Set());
   const autoSyncRef = useRef(null);
 
   function formatApprovalDate(ts = Date.now()) {
@@ -783,7 +783,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
         lockedConfirmedItems: baseConfirmed,
         lockedChecklist: baseChecklist,
         lockedExtras: baseExtras,
-        extraDecisions: { ...(prev?.extraDecisions || {}), ...(payload.extraDecisions || {}) },
+        extraDecisions: { ...extraDecisions, ...(prev?.extraDecisions || {}), ...(payload.extraDecisions || {}) },
         postApprovalChanges: mergedChanges,
       };
     });
@@ -843,6 +843,9 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     }
 
     if (approval && incoming.trim()) {
+      if (autoSource && incoming.trim() === String(replyInput || '').trim()) {
+        return;
+      }
       addPostApprovalChange(incoming.trim());
       setReplyNotice({
         type: 'warn',
@@ -927,6 +930,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
 
   autoSyncRef.current = {
     lastAutoReplyAt,
+    approval,
     mergeReplyText,
     applyClientApproval,
   };
@@ -943,8 +947,13 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       const trimmed = String(incomingText || '').trim();
       if (!trimmed) return;
       const dedupeKey = `${rid}::${trimmed}`;
-      if (lastAutoKeyRef.current === dedupeKey) return;
-      lastAutoKeyRef.current = dedupeKey;
+      if (processedRelayKeysRef.current.has(dedupeKey)) return;
+      const approvedAt = autoSyncRef.current?.approval?.approvedAt;
+      if (approvedAt && receivedAt && receivedAt <= approvedAt) {
+        processedRelayKeysRef.current.add(dedupeKey);
+        return;
+      }
+      processedRelayKeysRef.current.add(dedupeKey);
       setLastAutoReplyAt(receivedAt || Date.now());
       autoSyncRef.current?.mergeReplyText(trimmed, source);
     };
@@ -953,8 +962,8 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       const trimmed = String(incomingText || '').trim();
       if (!trimmed) return;
       const dedupeKey = `${approveRid}::${trimmed}`;
-      if (lastAutoKeyRef.current === dedupeKey) return;
-      lastAutoKeyRef.current = dedupeKey;
+      if (processedRelayKeysRef.current.has(dedupeKey)) return;
+      processedRelayKeysRef.current.add(dedupeKey);
       try {
         const parsed = JSON.parse(trimmed);
         if (parsed?.type === 'brief_approval') {
@@ -1554,6 +1563,86 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
                   </div>
                 )}
               </section>
+
+              {approval && (
+                <section className="card" aria-label="Final approved list">
+                  <SectionHead
+                    tone="confirmed"
+                    icon="🔒"
+                    title={`Final Approval List (Approved on ${approval.approvedDate})`}
+                    count={(approval.lockedConfirmedItems || []).length + (approval.lockedExtras || []).length}
+                    hint="Exact locked scope approved by the client — preserved untouched even if new changes are requested later."
+                  />
+                  <div style={{ display: 'grid', gap: 12 }}>
+                    <div>
+                      <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                        Confirmed Requirements
+                      </div>
+                      <ul className="checklist">
+                        {(approval.lockedConfirmedItems || []).map((it, idx) => (
+                          <li key={idx} className="ck-done">
+                            <span className="ck-box">✓</span>
+                            <span>
+                              <strong>{it.label}:</strong> {it.value}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {(approval.lockedChecklist || []).length > 0 && (
+                      <div>
+                        <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                          Deliverables Checklist
+                        </div>
+                        <ul className="checklist">
+                          {(approval.lockedChecklist || []).map((d, idx) => (
+                            <li key={idx} className={d.done === false ? 'ck-open' : 'ck-done'}>
+                              <span className="ck-box">{d.done === false ? '' : '✓'}</span>
+                              <span>{d.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {(approval.lockedExtras || []).length > 0 && (
+                      <div>
+                        <div className="small muted" style={{ fontWeight: 600, marginBottom: 6 }}>
+                          Extra Requests
+                        </div>
+                        <ul className="checklist">
+                          {(approval.lockedExtras || []).map((ex) => {
+                            const dec = approval.extraDecisions?.[ex.id] || extraDecisions[ex.id];
+                            return (
+                              <li key={ex.id} className={dec === 'approved' ? 'ck-done' : 'ck-extra'}>
+                                <span className="ck-box">{dec === 'approved' ? '✓' : dec === 'rejected' ? '✕' : '+'}</span>
+                                <span>{ex.text}</span>
+                                <span
+                                  className={`ck-src ${dec === 'approved' ? '' : 'ck-assume'}`}
+                                  style={
+                                    dec === 'approved'
+                                      ? { color: 'var(--ok)', fontWeight: 600 }
+                                      : dec === 'rejected'
+                                        ? { color: 'var(--bad)', fontWeight: 600 }
+                                        : undefined
+                                  }
+                                >
+                                  {dec === 'approved'
+                                    ? 'Approved'
+                                    : dec === 'rejected'
+                                      ? 'Rejected'
+                                      : 'Pending approval'}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
 
               {/* Workspace view tabs */}
               <div className="workspace-tabs" role="tablist" aria-label="Brief workspace sections">
