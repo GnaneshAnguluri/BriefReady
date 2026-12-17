@@ -55,6 +55,49 @@ export function makeLink(
   return `${base}#${p.toString()}`;
 }
 
+export function makeApprovalLink({
+  projectTypeLabel = 'Project',
+  confirmedItems = [],
+  checklist = [],
+  extras = [],
+  lang = 'en',
+  to = '',
+  rid = '',
+} = {}) {
+  const cleanTo = String(to || '').replace(/[^\d]/g, '');
+  const base =
+    typeof window !== 'undefined' && window.location
+      ? window.location.origin + window.location.pathname
+      : '/';
+  const payload = {
+    p: String(projectTypeLabel || 'Project').slice(0, 40),
+    c: (confirmedItems || [])
+      .filter((it) => it && it.label && it.value)
+      .slice(0, 12)
+      .map((it) => ({
+        l: String(it.label).slice(0, 32),
+        v: String(it.value).slice(0, 100),
+      })),
+    d: (checklist || [])
+      .filter(Boolean)
+      .slice(0, 16)
+      .map((t) => String(t).slice(0, 110)),
+    e: (extras || [])
+      .filter((ex) => ex && ex.text)
+      .slice(0, 8)
+      .map((ex, idx) => ({
+        i: String(ex.id || `extra_${idx + 1}`).slice(0, 24),
+        t: String(ex.text).slice(0, 100),
+      })),
+  };
+  const p = new URLSearchParams();
+  p.set('approve', JSON.stringify(payload));
+  p.set('lang', lang);
+  if (cleanTo) p.set('to', cleanTo);
+  if (rid && String(rid).trim()) p.set('rid', String(rid).trim());
+  return `${base}#${p.toString()}`;
+}
+
 export function readLink(hashStr) {
   const rawHash =
     hashStr !== undefined
@@ -63,8 +106,39 @@ export function readLink(hashStr) {
         ? window.location.hash
         : '';
 
+  if (rawHash && rawHash.includes('approve=')) {
+    const p = new URLSearchParams(rawHash.replace(/^#/, ''));
+    let parsed = {};
+    try {
+      parsed = JSON.parse(p.get('approve') || '{}') || {};
+    } catch {
+      parsed = {};
+    }
+    return {
+      isForm: false,
+      isApproval: true,
+      ids: [],
+      lang: p.get('lang') || 'en',
+      to: p.get('to') || '',
+      rid: p.get('rid') || '',
+      quotes: {},
+      customPrompts: {},
+      aiQuestions: [],
+      approvalPayload: {
+        projectTypeLabel: typeof parsed.p === 'string' ? parsed.p : 'Project',
+        confirmedItems: Array.isArray(parsed.c)
+          ? parsed.c.map((x) => ({ label: String(x.l || ''), value: String(x.v || '') })).filter((x) => x.label && x.value)
+          : [],
+        checklist: Array.isArray(parsed.d) ? parsed.d.map((x) => String(x)).filter(Boolean) : [],
+        extras: Array.isArray(parsed.e)
+          ? parsed.e.map((x, idx) => ({ id: String(x.i || `extra_${idx + 1}`), text: String(x.t || '') })).filter((x) => x.text)
+          : [],
+      },
+    };
+  }
+
   if (!rawHash || !rawHash.includes('form=')) {
-    return { isForm: false, ids: [], lang: 'en', to: '', rid: '', quotes: {}, customPrompts: {}, aiQuestions: [] };
+    return { isForm: false, isApproval: false, ids: [], lang: 'en', to: '', rid: '', quotes: {}, customPrompts: {}, aiQuestions: [] };
   }
 
   const p = new URLSearchParams(rawHash.replace(/^#/, ''));
@@ -142,6 +216,7 @@ export function readLink(hashStr) {
 
   return {
     isForm: true,
+    isApproval: false,
     ids,
     lang: p.get('lang') || 'en',
     to: p.get('to') || '',

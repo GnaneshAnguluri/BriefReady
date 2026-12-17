@@ -3,7 +3,8 @@ import { analyzeMessage } from '../engine/analyze.js';
 import { analyzeWithAI } from '../engine/aiAnalyze.js';
 import { clarity, trafficLight } from '../engine/score.js';
 import { pickQuestions, buildQuestionList } from '../engine/questions.js';
-import { makeLink } from '../engine/link.js';
+import { makeLink, makeApprovalLink } from '../engine/link.js';
+import { downloadBriefPdf } from '../engine/pdf.js';
 import { stillSupported, quoteExists } from '../engine/text.js';
 import { mergeReplyIntoBrief, mergeAIExtractedReply, parseReply, buildDeliverables, waUrl, smsUrl } from '../engine/reply.js';
 import { formatBrief, formatQuestionsMessage, formatClientScope, formatFormInviteMessage } from '../engine/format.js';
@@ -336,6 +337,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
         questionEdits: {},
         followUpDetails: [],
         extraRequests: [],
+        approval: null,
         phone: '',
       },
     ];
@@ -386,6 +388,8 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
   const [replyNotice, setReplyNotice] = useState(null);
   const [followUpDetails, setFollowUpDetails] = useState(initialProject?.followUpDetails ?? []);
   const [extraRequests, setExtraRequests] = useState(initialProject?.extraRequests ?? []);
+  const [approval, setApproval] = useState(() => initialProject?.approval || null);
+  const [changeRequestInput, setChangeRequestInput] = useState('');
 
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
@@ -430,6 +434,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       questionEdits,
       followUpDetails,
       extraRequests,
+      approval,
       phone,
     };
     setProjects((prev) => {
@@ -447,7 +452,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       }
       return next;
     });
-  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
+  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, approval, phone]);
 
   const groups = useMemo(
     () => ({
@@ -513,6 +518,8 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     if (!preserveRid && text !== analysis.originalText) {
       setRid(makeReplyId());
       setLastAutoReplyAt(0);
+      setApproval(null);
+      setChangeRequestInput('');
     }
     setLink('');
     setActiveId(null);
@@ -658,6 +665,8 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     setQuestionEdits(proj.questionEdits ?? {});
     setFollowUpDetails(proj.followUpDetails ?? []);
     setExtraRequests(proj.extraRequests ?? []);
+    setApproval(proj.approval || null);
+    setChangeRequestInput('');
     setPhone(proj.phone ?? '');
     setLink('');
     setActiveId(null);
@@ -687,6 +696,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       questionEdits: {},
       followUpDetails: [],
       extraRequests: [],
+      approval: null,
       phone,
     };
     setProjects((prev) => [fresh, ...prev].slice(0, 15));
@@ -701,6 +711,8 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     setQuestionEdits({});
     setFollowUpDetails([]);
     setExtraRequests([]);
+    setApproval(null);
+    setChangeRequestInput('');
     setLink('');
     setActiveId(null);
     setReplyNotice(null);
@@ -726,10 +738,112 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
   const lastAutoKeyRef = useRef('');
   const autoSyncRef = useRef(null);
 
+  function formatApprovalDate(ts = Date.now()) {
+    return new Date(ts).toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
+
+  function applyClientApproval(payload, sourceLabel = '') {
+    if (!payload || payload.type !== 'brief_approval') return;
+    const approvedDate = payload.approvedDate || formatApprovalDate(payload.approvedAt || Date.now());
+    const incomingChanges = Array.isArray(payload.postApprovalChanges) ? payload.postApprovalChanges : [];
+    setApproval((prev) => {
+      const baseConfirmed =
+        prev?.lockedConfirmedItems ||
+        [
+          ...(pq ? [{ label: 'Project Type', value: analysis.projectType.label }] : []),
+          ...items
+            .filter((it) => it.status === 'confirmed' && it.value)
+            .map((it) => ({ label: it.label, value: it.value })),
+        ];
+      const baseChecklist =
+        prev?.lockedChecklist || [
+          ...(pq ? [{ text: analysis.projectType.label, done: true }] : []),
+          ...deliverables.confirmedDeliverables.map((d) => ({ text: d.text, done: true })),
+          ...deliverables.pendingItems.map((p) => ({ text: `${p.label} (To be confirmed)`, done: false })),
+        ];
+      const baseExtras =
+        prev?.lockedExtras || deliverables.extraApprovals.map((e) => ({ id: e.id, text: e.text }));
+      const existingIds = new Set((prev?.postApprovalChanges || []).map((c) => c.id));
+      const mergedChanges = [
+        ...(prev?.postApprovalChanges || []),
+        ...incomingChanges.filter((c) => c && c.text && !existingIds.has(c.id)),
+      ];
+      return {
+        approvedAt: prev?.approvedAt || payload.approvedAt || Date.now(),
+        approvedDate: prev?.approvedDate || approvedDate,
+        lockedConfirmedItems: baseConfirmed,
+        lockedChecklist: baseChecklist,
+        lockedExtras: baseExtras,
+        extraDecisions: { ...(prev?.extraDecisions || {}), ...(payload.extraDecisions || {}) },
+        postApprovalChanges: mergedChanges,
+      };
+    });
+    if (sourceLabel) {
+      notify(
+        incomingChanges.length > 0
+          ? 'New Change after approval received!'
+          : `Client approved & locked brief (${approvedDate})!`
+      );
+    }
+  }
+
+  function addPostApprovalChange(rawText) {
+    const clean = String(rawText || '').trim();
+    if (!clean) return;
+    const now = Date.now();
+    const entry = {
+      id: `chg_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      text: clean,
+      addedAt: now,
+      dateLabel: formatApprovalDate(now),
+    };
+    setApproval((prev) =>
+      prev
+        ? {
+            ...prev,
+            postApprovalChanges: [...(prev.postApprovalChanges || []), entry],
+          }
+        : prev
+    );
+    setChangeRequestInput('');
+    notify('Added under "Change after approval" — locked scope unchanged');
+  }
+
   async function mergeReplyText(rawReplyText, autoSource = '') {
     const incoming = String(rawReplyText ?? '');
     if (autoSource) {
       setReplyInput(incoming);
+    }
+
+    const approveTagMatch = incoming.match(/\[BR-APPROVE:([^\]]+)\]/i);
+    if (approveTagMatch) {
+      applyClientApproval(
+        {
+          type: 'brief_approval',
+          approvedAt: Date.now(),
+          approvedDate: approveTagMatch[1].trim(),
+          extraDecisions: {},
+        },
+        autoSource || 'manual'
+      );
+      setReplyNotice({
+        type: 'ok',
+        text: `Client approval locked (${approveTagMatch[1].trim()}).`,
+      });
+      return;
+    }
+
+    if (approval && incoming.trim()) {
+      addPostApprovalChange(incoming.trim());
+      setReplyNotice({
+        type: 'warn',
+        text: 'Brief is already approved and locked — logged this message separately as "Change after approval".',
+      });
+      return;
     }
     const aiQs = analysis.customQuestions || [];
     const parsedCheck = parseReply(incoming);
@@ -809,6 +923,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
   autoSyncRef.current = {
     lastAutoReplyAt,
     mergeReplyText,
+    applyClientApproval,
   };
 
   useEffect(() => {
@@ -816,6 +931,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       setAutoListening(false);
       return undefined;
     }
+    const approveRid = `${rid}_approve`;
     let cancelled = false;
 
     const deliverIncoming = (incomingText, receivedAt, source) => {
@@ -828,6 +944,22 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       autoSyncRef.current?.mergeReplyText(trimmed, source);
     };
 
+    const deliverApproval = (incomingText) => {
+      const trimmed = String(incomingText || '').trim();
+      if (!trimmed) return;
+      const dedupeKey = `${approveRid}::${trimmed}`;
+      if (lastAutoKeyRef.current === dedupeKey) return;
+      lastAutoKeyRef.current = dedupeKey;
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed?.type === 'brief_approval') {
+          autoSyncRef.current?.applyClientApproval(parsed, 'automatically');
+        }
+      } catch {
+        /* ignore non-JSON */
+      }
+    };
+
     try {
       const storedRaw = localStorage.getItem(`briefready_reply_${rid}`);
       if (storedRaw) {
@@ -835,6 +967,11 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
         if (parsed?.replyText && (parsed.sentAt || 0) > (autoSyncRef.current?.lastAutoReplyAt || 0)) {
           deliverIncoming(parsed.replyText, parsed.sentAt, ' (from client form)');
         }
+      }
+      const storedAppr = localStorage.getItem(`briefready_reply_${approveRid}`);
+      if (storedAppr) {
+        const parsedAppr = JSON.parse(storedAppr);
+        if (parsedAppr?.replyText) deliverApproval(parsedAppr.replyText);
       }
     } catch {
       /* ignore */
@@ -846,8 +983,11 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
         channel = new BroadcastChannel('briefready-replies');
         channel.onmessage = (e) => {
           const d = e?.data;
-          if (!cancelled && d && d.rid === rid && d.replyText) {
+          if (cancelled || !d || !d.replyText) return;
+          if (d.rid === rid) {
             deliverIncoming(d.replyText, d.sentAt, ' (no pasting needed)');
+          } else if (d.rid === approveRid) {
+            deliverApproval(d.replyText);
           }
         };
       }
@@ -856,11 +996,14 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     }
 
     const onStorage = (e) => {
-      if (cancelled || e.key !== `briefready_reply_${rid}` || !e.newValue) return;
+      if (cancelled || !e.newValue) return;
       try {
         const parsed = JSON.parse(e.newValue);
-        if (parsed?.replyText) {
+        if (!parsed?.replyText) return;
+        if (e.key === `briefready_reply_${rid}`) {
           deliverIncoming(parsed.replyText, parsed.sentAt, ' (no pasting needed)');
+        } else if (e.key === `briefready_reply_${approveRid}`) {
+          deliverApproval(parsed.replyText);
         }
       } catch {
         /* ignore */
@@ -871,13 +1014,24 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     const pollRelay = async () => {
       if (cancelled) return;
       try {
-        const res = await fetch(`/api/reply?rid=${encodeURIComponent(rid)}`);
-        if (!res.ok) return;
-        const data = await res.json().catch(() => null);
-        if (cancelled || !data) return;
-        setAutoListening(true);
-        if (data.found && data.replyText) {
-          deliverIncoming(data.replyText, data.receivedAt, ' (no pasting needed)');
+        const [resReply, resAppr] = await Promise.all([
+          fetch(`/api/reply?rid=${encodeURIComponent(rid)}`),
+          fetch(`/api/reply?rid=${encodeURIComponent(approveRid)}`),
+        ]);
+        if (resReply.ok) {
+          const data = await resReply.json().catch(() => null);
+          if (!cancelled && data) {
+            setAutoListening(true);
+            if (data.found && data.replyText) {
+              deliverIncoming(data.replyText, data.receivedAt, ' (no pasting needed)');
+            }
+          }
+        }
+        if (resAppr.ok) {
+          const apprData = await resAppr.json().catch(() => null);
+          if (!cancelled && apprData?.found && apprData.replyText) {
+            deliverApproval(apprData.replyText);
+          }
         }
       } catch {
         /* offline or relay unreachable: local BroadcastChannel/storage still active */
@@ -927,6 +1081,67 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  function downloadPdf() {
+    if (approval) {
+      downloadBriefPdf({
+        projectTypeLabel: analysis.projectType.label,
+        approvedDate: approval.approvedDate,
+        score,
+        confirmedItems: approval.lockedConfirmedItems || [],
+        checklist: approval.lockedChecklist || [],
+        extraItems: (approval.lockedExtras || []).map((ex) => ({
+          ...ex,
+          decision: approval.extraDecisions?.[ex.id] || 'pending',
+        })),
+        postApprovalChanges: approval.postApprovalChanges || [],
+      });
+      notify('Downloaded approved project-brief.pdf');
+      return;
+    }
+    downloadBriefPdf({
+      projectTypeLabel: analysis.projectType.label,
+      approvedDate: null,
+      score,
+      confirmedItems: [
+        ...(pq ? [{ label: 'Project Type', value: analysis.projectType.label }] : []),
+        ...items
+          .filter((it) => it.status === 'confirmed' && it.value)
+          .map((it) => ({ label: it.label, value: it.value })),
+      ],
+      checklist: [
+        ...(pq ? [{ text: analysis.projectType.label, done: true }] : []),
+        ...deliverables.confirmedDeliverables.map((d) => ({ text: d.text, done: true })),
+        ...deliverables.pendingItems.map((p) => ({ text: `${p.label} (To be confirmed)`, done: false })),
+      ],
+      extraItems: deliverables.extraApprovals.map((e) => ({ id: e.id, text: e.text, decision: 'pending' })),
+      postApprovalChanges: [],
+    });
+    notify('Downloaded project-brief.pdf');
+  }
+
+  const approvalUrl = useMemo(() => {
+    if (!hasMessage) return '';
+    return makeApprovalLink({
+      projectTypeLabel: analysis.projectType.label,
+      confirmedItems: items
+        .filter((it) => it.status === 'confirmed' && it.value)
+        .map((it) => ({ label: it.label, value: it.value })),
+      checklist: [
+        ...(pq ? [analysis.projectType.label] : []),
+        ...deliverables.confirmedDeliverables.map((d) => d.text),
+      ],
+      extras: deliverables.extraApprovals,
+      lang,
+      to: phone,
+      rid,
+    });
+  }, [hasMessage, analysis.projectType.label, items, pq, deliverables, lang, phone, rid]);
+
+  const approvalInviteMsg = useMemo(() => {
+    if (!approvalUrl) return '';
+    return `Hi! Please review and tap Approve on our final project brief:\n${approvalUrl}`;
+  }, [approvalUrl]);
 
   const aiQuestionsList = useMemo(
     () =>
@@ -1278,8 +1493,50 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
                     >
                       Download .md
                     </button>
+                    <button
+                      className={`btn btn-sm ${approval ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={downloadPdf}
+                    >
+                      Download PDF
+                    </button>
                   </div>
                 </div>
+
+                {approval && (
+                  <div
+                    className="notice notice-ok"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      marginTop: 12,
+                    }}
+                  >
+                    <div>
+                      <strong>🔒 Approved on {approval.approvedDate}</strong>
+                      <div className="small">
+                        Scope is locked. Any new client requests added below are logged separately as &quot;Change after approval&quot;.
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={downloadPdf}>
+                        Download PDF
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => {
+                          setApproval(null);
+                          notify('Scope unlocked for new revision');
+                        }}
+                      >
+                        Unlock
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {risks.length > 0 && (
                   <div className="risks" role="alert">
@@ -1401,7 +1658,8 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
               )}
 
               {(rightTab === 'all' || rightTab === 'deliverables') && (
-              /* Deliverables */
+                <>
+              {/* Deliverables */}
               <section className="card">
                 <SectionHead
                   tone="neutral"
@@ -1438,15 +1696,120 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
                       </span>
                     </li>
                   ))}
-                  {deliverables.extraApprovals.map((e) => (
-                    <li key={e.id} className="ck-extra">
-                      <span className="ck-box">+</span>
-                      <span>{e.text}</span>
-                      <span className="ck-src ck-assume">extra request, needs approval</span>
-                    </li>
-                  ))}
+                  {deliverables.extraApprovals.map((e) => {
+                    const dec = approval?.extraDecisions?.[e.id];
+                    return (
+                      <li key={e.id} className="ck-extra">
+                        <span className="ck-box">{dec === 'approved' ? '✓' : dec === 'rejected' ? '✕' : '+'}</span>
+                        <span>{e.text}</span>
+                        <span
+                          className={`ck-src ${dec === 'approved' ? '' : 'ck-assume'}`}
+                          style={
+                            dec === 'approved'
+                              ? { color: 'var(--ok)', fontWeight: 600 }
+                              : dec === 'rejected'
+                                ? { color: 'var(--bad)', fontWeight: 600 }
+                                : undefined
+                          }
+                        >
+                          {dec === 'approved'
+                            ? 'Approved by client'
+                            : dec === 'rejected'
+                              ? 'Rejected by client'
+                              : 'extra request, needs approval'}
+                        </span>
+                      </li>
+                    );
+                  })}
                 </ul>
+
+                {!approval && approvalUrl && (
+                  <div
+                    style={{
+                      marginTop: 14,
+                      paddingTop: 12,
+                      borderTop: '1px solid var(--border)',
+                    }}
+                  >
+                    <div className="small" style={{ fontWeight: 600, marginBottom: 6 }}>
+                      Ready to lock scope? Send Final Brief for Client Approval
+                    </div>
+                    <div className="row" style={{ marginTop: 0 }}>
+                      <a
+                        className="btn btn-wa btn-sm"
+                        href={waUrl('', approvalInviteMsg)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Send approval on WhatsApp
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => copy(approvalUrl, 'Approval link copied')}
+                      >
+                        Copy approval link
+                      </button>
+                      <a
+                        className="btn btn-ghost btn-sm"
+                        href={approvalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Preview approval ↗
+                      </a>
+                    </div>
+                  </div>
+                )}
               </section>
+
+              {approval && (
+                <section className="card">
+                  <SectionHead
+                    tone="unclear"
+                    icon="+"
+                    title="Change after approval"
+                    count={(approval.postApprovalChanges || []).length}
+                    hint={`Your brief locked on ${approval.approvedDate} stays untouched. Log any new client requests separately here.`}
+                  />
+                  {(approval.postApprovalChanges || []).length > 0 && (
+                    <ul className="checklist" style={{ marginBottom: 12 }}>
+                      {(approval.postApprovalChanges || []).map((chg) => (
+                        <li key={chg.id} className="ck-extra">
+                          <span className="ck-box">+</span>
+                          <span>{chg.text}</span>
+                          <span className="ck-src ck-assume">
+                            Change after approval · {chg.dateLabel}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addPostApprovalChange(changeRequestInput);
+                    }}
+                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
+                  >
+                    <input
+                      type="text"
+                      value={changeRequestInput}
+                      onChange={(e) => setChangeRequestInput(e.target.value)}
+                      placeholder="Client asked for something new? e.g. blog page bhi chahiye"
+                      style={{ flex: '1 1 240px' }}
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn-secondary btn-sm"
+                      disabled={!changeRequestInput.trim()}
+                    >
+                      + Log change after approval
+                    </button>
+                  </form>
+                </section>
+              )}
+                </>
               )}
 
               {(rightTab === 'all' || rightTab === 'client') && (

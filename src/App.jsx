@@ -3,6 +3,7 @@ import { readLink } from './engine/link.js';
 import { getCurrentSession, signOut } from './engine/auth.js';
 import Freelancer from './pages/Freelancer.jsx';
 import ClientForm from './pages/ClientForm.jsx';
+import ApprovalPage from './pages/ApprovalPage.jsx';
 import AuthPage from './pages/AuthPage.jsx';
 
 function readAuthHash() {
@@ -30,7 +31,18 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  // Client clarification links never require a login.
+  // Client clarification & approval links never require a login.
+  if (route.isApproval) {
+    return (
+      <ApprovalPage
+        initialLang={route.lang}
+        to={route.to}
+        rid={route.rid}
+        approvalPayload={route.approvalPayload}
+      />
+    );
+  }
+
   if (route.isForm) {
     return (
       <ClientForm

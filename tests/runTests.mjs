@@ -758,5 +758,54 @@ test('Client auth validation, storage key isolation, and offline session flow', 
   }
 });
 
+test('Approval link round-trip encodes confirmed brief, checklist, and extra requests', async () => {
+  const { makeApprovalLink } = await import('../src/engine/link.js');
+  const url = makeApprovalLink({
+    projectTypeLabel: 'Website',
+    confirmedItems: [
+      { label: 'Deadline', value: '2 weeks' },
+      { label: 'Budget', value: 'Rs 2000' },
+    ],
+    checklist: ['Website', 'Pages: Home'],
+    extras: [{ id: 'extra_1', text: 'background minimal colours' }],
+    lang: 'hing',
+    to: '919876543210',
+    rid: 'br_appr_1',
+  });
+  const decoded = readLink('#' + url.split('#')[1]);
+  assert.equal(decoded.isApproval, true);
+  assert.equal(decoded.isForm, false);
+  assert.equal(decoded.lang, 'hing');
+  assert.equal(decoded.rid, 'br_appr_1');
+  assert.equal(decoded.approvalPayload.projectTypeLabel, 'Website');
+  assert.equal(decoded.approvalPayload.confirmedItems.length, 2);
+  assert.equal(decoded.approvalPayload.extras[0].text, 'background minimal colours');
+});
+
+test('PDF generator produces valid PDF 1.4 with approval date, checklist, and Change after approval', async () => {
+  const { buildBriefPdfBytes } = await import('../src/engine/pdf.js');
+  const bytes = buildBriefPdfBytes({
+    projectTypeLabel: 'Website',
+    approvedDate: '17 Dec 2026',
+    score: 90,
+    confirmedItems: [
+      { label: 'Deadline', value: '2 weeks' },
+      { label: 'Budget', value: '₹2,000' },
+    ],
+    checklist: [{ text: 'Pages: Home', done: true }],
+    extraItems: [{ text: 'background minimal colours', decision: 'approved' }],
+    postApprovalChanges: [{ text: 'blog page bhi chahiye', dateLabel: '17 Dec 2026' }],
+  });
+  const pdfText = new TextDecoder().decode(bytes);
+  assert.ok(pdfText.startsWith('%PDF-1.4'));
+  assert.ok(pdfText.includes('%%EOF'));
+  assert.ok(pdfText.includes('Approved on 17 Dec 2026'));
+  assert.ok(pdfText.includes('Deadline: 2 weeks'));
+  assert.ok(pdfText.includes('Rs. 2,000'));
+  assert.ok(pdfText.includes('background minimal colours'));
+  assert.ok(pdfText.includes('Approved by client'));
+  assert.ok(pdfText.includes('blog page bhi chahiye'));
+});
+
 await chain;
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} test suites passed!`);
