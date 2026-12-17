@@ -40,10 +40,22 @@ Return ONLY valid JSON matching:
     "domain": { "status": "...", "value": "...", "quote": "..." }
   },
   "customQuestions": [
-    { "label": "Short topic", "question": "Specific clarifying question tailored to this project?", "options": ["Option A", "Option B", "Option C"] }
+    {
+      "label": { "en": "Short topic", "hi": "छोटा विषय", "hing": "Short topic" },
+      "question": {
+        "en": "Specific clarifying question tailored to this project?",
+        "hi": "इस प्रोजेक्ट के बारे में स्पष्ट सवाल हिंदी में?",
+        "hing": "Is project ke baare mein specific question Hinglish mein?"
+      },
+      "options": [
+        { "en": "Option A", "hi": "विकल्प A", "hing": "Option A" },
+        { "en": "Option B", "hi": "विकल्प B", "hing": "Option B" },
+        { "en": "Option C", "hi": "विकल्प C", "hing": "Option C" }
+      ]
+    }
   ]
 }
-Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed.`;
+Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed. Keep all en, hi (Devanagari Hindi), and hing (natural Roman Hinglish) strings concise.`;
 
 const GEMINI_MODELS = [
   'gemini-4-hydrogen',
@@ -111,7 +123,7 @@ export default async function handler(req, res) {
         generationConfig.thinkingConfig = { thinkingBudget };
       }
       const perCallController = new AbortController();
-      const timeoutMs = model === 'gemini-4-hydrogen' ? 14000 : 10000;
+      const timeoutMs = model === 'gemini-4-hydrogen' ? 8500 : 5000;
       const timer = setTimeout(() => perCallController.abort(), timeoutMs);
       try {
         return await fetch(endpoint, {

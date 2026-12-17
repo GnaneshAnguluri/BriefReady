@@ -40,6 +40,13 @@ function makeBriefTitle(rawInput, projectType) {
   return projectType?.label ? `${projectType.label}: ${short}` : short;
 }
 
+function makeReplyId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return `br_${crypto.randomUUID().slice(0, 12)}`;
+  }
+  return `br_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function loadSavedProjects() {
   try {
     const rawList = localStorage.getItem(PROJECTS_KEY);
@@ -308,6 +315,8 @@ export default function Freelancer() {
     return [
       {
         id: 'brief_1',
+        rid: makeReplyId(),
+        lastAutoReplyAt: 0,
         title: makeBriefTitle(SAMPLES[0].text, starter.projectType),
         score: 0,
         rawInput: SAMPLES[0].text,
@@ -344,8 +353,12 @@ export default function Freelancer() {
   });
   const [items, setItems] = useState(() => initialProject?.items ?? analysis.items);
 
-  // Smart AI Mode & optional local Gemini API key (BYOK)
+  // Smart AI Mode (with automatic Fast Rules fallback) & optional local Gemini API key (BYOK)
   const [engineMode, setEngineMode] = useState(initialProject?.engineMode ?? 'ai');
+  const [autoFallbackReason, setAutoFallbackReason] = useState(null);
+  const [rid, setRid] = useState(() => initialProject?.rid || makeReplyId());
+  const [lastAutoReplyAt, setLastAutoReplyAt] = useState(() => initialProject?.lastAutoReplyAt || 0);
+  const [autoListening, setAutoListening] = useState(false);
   const [rightTab, setRightTab] = useState('all');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isMergingReply, setIsMergingReply] = useState(false);
@@ -395,6 +408,8 @@ export default function Freelancer() {
   useEffect(() => {
     const snapshot = {
       id: activeProjectId,
+      rid,
+      lastAutoReplyAt,
       title: makeBriefTitle(rawInput, analysis.projectType),
       score,
       updatedAt: Date.now(),
@@ -423,7 +438,7 @@ export default function Freelancer() {
       }
       return next;
     });
-  }, [activeProjectId, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
+  }, [activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
 
   const groups = useMemo(
     () => ({
@@ -440,13 +455,23 @@ export default function Freelancer() {
     [analysis.activeSlots, statesMap]
   );
   const questions = useMemo(() => {
-    const baseQs = buildQuestionList(picked, 'en', questionEdits);
-    const aiQs = (analysis.customQuestions || []).map((q) => ({
-      ...q,
-      text: questionEdits[q.id] ?? q.defaultText,
-    }));
+    const baseQs = buildQuestionList(picked, lang, questionEdits);
+    const aiQs = (analysis.customQuestions || []).map((q) => {
+      const locDefault = q.textMap?.[lang] || q.defaultText;
+      const locLabel = q.labelMap?.[lang] || q.label;
+      const locOptions = q.optionsMap
+        ? q.optionsMap.map((m) => m[lang] || m.en)
+        : q.options || [];
+      return {
+        ...q,
+        label: locLabel,
+        defaultText: locDefault,
+        text: questionEdits[q.id] ?? locDefault,
+        options: locOptions,
+      };
+    });
     return [...baseQs, ...aiQs];
-  }, [picked, questionEdits, analysis.customQuestions]);
+  }, [picked, lang, questionEdits, analysis.customQuestions]);
 
   const deliverables = useMemo(
     () => buildDeliverables(items, followUpDetails, extraRequests),
@@ -473,9 +498,13 @@ export default function Freelancer() {
   const confirmedCount = items.filter((i) => i.status === 'confirmed').length;
 
   /* ---------- actions ---------- */
-  function applyAnalysis(text, res = analyzeMessage(text)) {
+  function applyAnalysis(text, res = analyzeMessage(text), { preserveRid = false } = {}) {
     setAnalysis(res);
     setItems(res.items);
+    if (!preserveRid && text !== analysis.originalText) {
+      setRid(makeReplyId());
+      setLastAutoReplyAt(0);
+    }
     setLink('');
     setActiveId(null);
     setLinkOpen(false);
@@ -486,29 +515,55 @@ export default function Freelancer() {
     setQuestionEdits({});
   }
 
-  async function runSmartAnalyze(text) {
+  async function runSmartAnalyze(text, { forceAi = false } = {}) {
     if (!String(text || '').trim()) {
       applyAnalysis('');
       return;
     }
-    setAiNotice(null);
-    if (engineMode === 'rules') {
+    if (engineMode === 'rules' && !forceAi) {
       applyAnalysis(text);
       return;
     }
     invalidate();
     const ticket = revision.current;
+    setAutoFallbackReason(null);
     setIsAnalyzing(true);
+    const slowHintTimer = setTimeout(() => {
+      if (ticket === revision.current) {
+        setAiNotice({
+          type: 'info',
+          text: 'Smart AI is taking a moment — will switch automatically to Fast Rules if too slow (>10s).',
+        });
+      }
+    }, 3500);
     try {
       const aiRes = await analyzeWithAI(text, { apiKey: localApiKey });
+      clearTimeout(slowHintTimer);
       if (ticket !== revision.current) return;
+      setEngineMode('ai');
+      setAutoFallbackReason(null);
       applyAnalysis(text, aiRes);
-      setAiNotice({ type: 'info', text: `Analyzed with Smart AI (${aiRes.modelUsed || 'Gemini'}) + Quote-Lock verification.` });
+      setAiNotice({
+        type: 'ok',
+        text: `Analyzed with Smart AI (${aiRes.modelUsed || 'Gemini'}) + Quote-Lock verification.`,
+      });
     } catch (err) {
+      clearTimeout(slowHintTimer);
       if (ticket !== revision.current) return;
+      const reason = err?.message || 'Smart AI failed.';
+      setEngineMode('rules');
+      setAutoFallbackReason(reason);
       applyAnalysis(text);
-      setAiNotice({ type: 'warn', text: `${err.message} Fell back to Fast Rules mode.` });
+      const why = /slow|timed out|abort/i.test(reason)
+        ? 'Smart AI was too slow (>10s)'
+        : reason;
+      setAiNotice({
+        type: 'warn',
+        text: `${why} — switched automatically to Fast Rules mode.`,
+      });
+      notify('Smart AI failed/slow — switched to Fast Rules');
     } finally {
+      clearTimeout(slowHintTimer);
       if (ticket === revision.current) setIsAnalyzing(false);
     }
   }
@@ -576,6 +631,10 @@ export default function Freelancer() {
   function switchBrief(proj) {
     invalidate();
     setActiveProjectId(proj.id);
+    setRid(proj.rid || makeReplyId());
+    setLastAutoReplyAt(proj.lastAutoReplyAt || 0);
+    lastAutoKeyRef.current = '';
+    setAutoFallbackReason(null);
     setRawInput(proj.rawInput ?? '');
     const base = analyzeMessage(proj.originalText ?? proj.rawInput ?? '');
     setAnalysis({
@@ -600,9 +659,12 @@ export default function Freelancer() {
   function createNewBrief() {
     invalidate();
     const newId = `brief_${Date.now()}`;
+    const nextRid = makeReplyId();
     const empty = analyzeMessage('');
     const fresh = {
       id: newId,
+      rid: nextRid,
+      lastAutoReplyAt: 0,
       title: 'Blank brief',
       score: 0,
       updatedAt: Date.now(),
@@ -620,6 +682,10 @@ export default function Freelancer() {
     };
     setProjects((prev) => [fresh, ...prev].slice(0, 15));
     setActiveProjectId(newId);
+    setRid(nextRid);
+    setLastAutoReplyAt(0);
+    lastAutoKeyRef.current = '';
+    setAutoFallbackReason(null);
     setRawInput('');
     setAnalysis(empty);
     setItems(empty.items);
@@ -648,36 +714,54 @@ export default function Freelancer() {
     }
   }
 
-  async function mergeReply() {
+  const lastAutoKeyRef = useRef('');
+  const autoSyncRef = useRef(null);
+
+  async function mergeReplyText(rawReplyText, autoSource = '') {
+    const incoming = String(rawReplyText ?? '');
+    if (autoSource) {
+      setReplyInput(incoming);
+    }
     const aiQs = analysis.customQuestions || [];
-    const parsedCheck = parseReply(replyInput);
+    const parsedCheck = parseReply(incoming);
     if (parsedCheck.parsed || parsedCheck.extraLines.length > 0) {
-      const res = mergeReplyIntoBrief(items, replyInput, { aiQuestions: aiQs });
+      const res = mergeReplyIntoBrief(items, incoming, { aiQuestions: aiQs });
       const before = items.filter((it) => it.status === 'confirmed').length;
       const after = res.items.filter((it) => it.status === 'confirmed').length;
       setItems(res.items);
       setFollowUpDetails(res.followUpDetails);
       setExtraRequests(res.extraRequests);
-      setReplyNotice({
-        type: res.isFallback ? 'warn' : 'ok',
-        text: res.isFallback
-          ? 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.'
-          : `Reply merged: ${after - before} item(s) moved to Confirmed${
-              res.followUpDetails.length ? `, ${res.followUpDetails.length} detail(s) added` : ''
-            }${
-              res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
-            }.`,
-      });
+      if (res.isFallback) {
+        setReplyNotice({
+          type: 'warn',
+          text: 'No [BR:…] code line found, so answers were read from the plain lines. Please check them.',
+        });
+      } else {
+        const prefix = autoSource
+          ? `Reply arrived automatically${autoSource}:`
+          : 'Reply merged:';
+        setReplyNotice({
+          type: 'ok',
+          text: `${prefix} ${after - before} item(s) moved to Confirmed${
+            res.followUpDetails.length ? `, ${res.followUpDetails.length} detail(s) added` : ''
+          }${
+            res.extraRequests.length ? `, ${res.extraRequests.length} extra request(s) need approval` : ''
+          }.`,
+        });
+      }
+      if (autoSource) {
+        notify('Client reply received automatically — brief updated!');
+      }
       return;
     }
 
-    if (engineMode === 'ai' && replyInput.trim()) {
+    if (engineMode === 'ai' && incoming.trim()) {
       const ticket = revision.current;
       setIsMergingReply(true);
       try {
-        const aiReplyRes = await analyzeWithAI(replyInput, { apiKey: localApiKey });
+        const aiReplyRes = await analyzeWithAI(incoming, { apiKey: localApiKey });
         if (ticket !== revision.current) return;
-        const { items: nextItems, matchedCount } = mergeAIExtractedReply(items, replyInput, aiReplyRes);
+        const { items: nextItems, matchedCount } = mergeAIExtractedReply(items, incoming, aiReplyRes);
         if (matchedCount > 0) {
           setItems(nextItems);
           setReplyNotice({
@@ -695,7 +779,7 @@ export default function Freelancer() {
       }
     }
 
-    const res = mergeReplyIntoBrief(items, replyInput, { allowNatural: true });
+    const res = mergeReplyIntoBrief(items, incoming, { allowNatural: true });
     if (res.error) {
       setReplyNotice({ type: 'warn', text: res.error });
       return;
@@ -708,6 +792,106 @@ export default function Freelancer() {
       text: `Extracted ${res.naturalMatched} confirmed answer(s) from the client's natural reply. Please review.`,
     });
   }
+
+  function mergeReply() {
+    return mergeReplyText(replyInput, '');
+  }
+
+  autoSyncRef.current = {
+    lastAutoReplyAt,
+    mergeReplyText,
+  };
+
+  useEffect(() => {
+    if (!rid) {
+      setAutoListening(false);
+      return undefined;
+    }
+    let cancelled = false;
+
+    const deliverIncoming = (incomingText, receivedAt, source) => {
+      const trimmed = String(incomingText || '').trim();
+      if (!trimmed) return;
+      const dedupeKey = `${rid}::${trimmed}`;
+      if (lastAutoKeyRef.current === dedupeKey) return;
+      lastAutoKeyRef.current = dedupeKey;
+      setLastAutoReplyAt(receivedAt || Date.now());
+      autoSyncRef.current?.mergeReplyText(trimmed, source);
+    };
+
+    try {
+      const storedRaw = localStorage.getItem(`briefready_reply_${rid}`);
+      if (storedRaw) {
+        const parsed = JSON.parse(storedRaw);
+        if (parsed?.replyText && (parsed.sentAt || 0) > (autoSyncRef.current?.lastAutoReplyAt || 0)) {
+          deliverIncoming(parsed.replyText, parsed.sentAt, ' (from client form)');
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+
+    let channel = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('briefready-replies');
+        channel.onmessage = (e) => {
+          const d = e?.data;
+          if (!cancelled && d && d.rid === rid && d.replyText) {
+            deliverIncoming(d.replyText, d.sentAt, ' (no pasting needed)');
+          }
+        };
+      }
+    } catch {
+      /* ignore */
+    }
+
+    const onStorage = (e) => {
+      if (cancelled || e.key !== `briefready_reply_${rid}` || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed?.replyText) {
+          deliverIncoming(parsed.replyText, parsed.sentAt, ' (no pasting needed)');
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    const pollRelay = async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetch(`/api/reply?rid=${encodeURIComponent(rid)}`);
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (cancelled || !data) return;
+        setAutoListening(true);
+        if (data.found && data.replyText) {
+          deliverIncoming(data.replyText, data.receivedAt, ' (no pasting needed)');
+        }
+      } catch {
+        /* offline or relay unreachable: local BroadcastChannel/storage still active */
+      }
+    };
+
+    pollRelay();
+    const pollTimer = setInterval(pollRelay, 3500);
+    const onFocusOrVis = () => {
+      if (document.visibilityState === 'visible') pollRelay();
+    };
+    window.addEventListener('focus', pollRelay);
+    document.addEventListener('visibilitychange', onFocusOrVis);
+
+    return () => {
+      cancelled = true;
+      clearInterval(pollTimer);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', pollRelay);
+      document.removeEventListener('visibilitychange', onFocusOrVis);
+      if (channel) channel.close();
+    };
+  }, [rid]);
 
   async function copy(text, msg) {
     const ok = await copyText(text);
@@ -737,10 +921,14 @@ export default function Freelancer() {
 
   const aiQuestionsList = useMemo(
     () =>
-      (analysis.customQuestions || []).map((q) => ({
-        ...q,
-        text: questionEdits[q.id] ?? q.defaultText,
-      })),
+      (analysis.customQuestions || []).map((q) => {
+        const hasEdit = questionEdits[q.id] !== undefined;
+        return {
+          ...q,
+          text: hasEdit ? questionEdits[q.id] : q.defaultText,
+          textMap: hasEdit ? null : q.textMap || null,
+        };
+      }),
     [analysis.customQuestions, questionEdits]
   );
 
@@ -749,8 +937,8 @@ export default function Freelancer() {
     const quotes = Object.fromEntries(
       picked.filter((p) => p.reason === 'unclear' && p.quote).map((p) => [p.id, p.quote])
     );
-    return makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits, aiQuestionsList);
-  }, [picked, lang, phone, questionEdits, aiQuestionsList]);
+    return makeLink(picked.map((p) => p.id), lang, phone, quotes, questionEdits, aiQuestionsList, rid);
+  }, [picked, lang, phone, questionEdits, aiQuestionsList, rid]);
 
   const formInviteMsg = useMemo(
     () => (generatedFormUrl ? formatFormInviteMessage(generatedFormUrl, picked.length + aiQuestionsList.length) : ''),
@@ -835,16 +1023,25 @@ export default function Freelancer() {
                 <button
                   type="button"
                   className={`chip ${engineMode === 'ai' ? 'active' : ''}`}
-                  onClick={() => { invalidate(); setEngineMode('ai'); }}
+                  onClick={() => {
+                    setEngineMode('ai');
+                    setAutoFallbackReason(null);
+                    runSmartAnalyze(rawInput, { forceAi: true });
+                  }}
                 >
-                  ✨ Smart AI
+                  ✨ Smart AI (Auto)
                 </button>
                 <button
                   type="button"
                   className={`chip ${engineMode === 'rules' ? 'active' : ''}`}
-                  onClick={() => { invalidate(); setEngineMode('rules'); }}
+                  onClick={() => {
+                    invalidate();
+                    setEngineMode('rules');
+                    setAutoFallbackReason(null);
+                    applyAnalysis(rawInput);
+                  }}
                 >
-                  ⚡ Fast Rules
+                  {autoFallbackReason && engineMode === 'rules' ? '⚡ Fast Rules (Auto)' : '⚡ Fast Rules'}
                 </button>
                 <button
                   type="button"
@@ -887,25 +1084,68 @@ export default function Freelancer() {
               <span className="live">
                 <i aria-hidden="true" />{' '}
                 {engineMode === 'ai'
-                  ? 'Smart AI mode (click button to analyze)'
-                  : 'Fast Rules mode — updates as you type'}
+                  ? 'Smart AI active — auto-switches to Fast Rules if slow (>10s) or offline'
+                  : autoFallbackReason
+                    ? 'Fast Rules active (auto-switched from Smart AI)'
+                    : 'Fast Rules mode — updates as you type'}
               </span>
             </div>
             <div className="row">
               <button
                 className="btn btn-primary"
-                onClick={() => runSmartAnalyze(rawInput)}
+                onClick={() =>
+                  runSmartAnalyze(rawInput, { forceAi: engineMode === 'ai' || Boolean(autoFallbackReason) })
+                }
                 disabled={!rawInput.trim() || isAnalyzing}
               >
-                {isAnalyzing ? 'Analyzing with AI…' : 'Create fresh brief'}
+                {isAnalyzing ? 'Analyzing with Smart AI…' : 'Create fresh brief'}
               </button>
-              <button className="btn btn-ghost" onClick={() => { setAiNotice(null); loadText(''); }}>
+              <button
+                className="btn btn-ghost"
+                onClick={() => {
+                  setAiNotice(null);
+                  setAutoFallbackReason(null);
+                  loadText('');
+                }}
+              >
                 Clear
               </button>
             </div>
             {aiNotice && (
-              <div className="small" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: aiNotice.type === 'warn' ? '#fffbeb' : '#eff6ff', color: aiNotice.type === 'warn' ? '#92400e' : '#1e40af' }}>
-                {aiNotice.text}
+              <div
+                className="small"
+                style={{
+                  marginTop: 8,
+                  padding: '9px 11px',
+                  borderRadius: 8,
+                  border: `1px solid ${
+                    aiNotice.type === 'warn' ? '#fde68a' : aiNotice.type === 'ok' ? '#bbf7d0' : '#bfdbfe'
+                  }`,
+                  background:
+                    aiNotice.type === 'warn' ? '#fffbeb' : aiNotice.type === 'ok' ? '#f0fdf4' : '#eff6ff',
+                  color:
+                    aiNotice.type === 'warn' ? '#92400e' : aiNotice.type === 'ok' ? '#166534' : '#1e40af',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span>{aiNotice.text}</span>
+                {autoFallbackReason && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => {
+                      setEngineMode('ai');
+                      setAutoFallbackReason(null);
+                      runSmartAnalyze(rawInput, { forceAi: true });
+                    }}
+                  >
+                    Retry Smart AI
+                  </button>
+                )}
               </div>
             )}
             <div className="samples">
@@ -1260,8 +1500,9 @@ export default function Freelancer() {
                     {linkOpen && (
                       <div className="panel">
                         <p className="small muted">
-                          The client gets a one-minute tap-to-answer form with only these questions, then sends the answers back to
-                          you on WhatsApp or SMS. No login or server needed.
+                          The client gets a one-minute tap-to-answer form (in English, Hindi, or Hinglish) with only these
+                          questions. When they submit, answers come straight back to this screen automatically — with
+                          WhatsApp &amp; SMS always ready as backup.
                         </p>
                         <div className="field">
                           <span className="field-label">Form language</span>
@@ -1319,8 +1560,24 @@ export default function Freelancer() {
                   icon="↩"
                   title="Client replied? Update the brief"
                   count={null}
-                  hint="Paste the reply from the form. Answered items move to Confirmed and the score updates."
+                  hint="Answers submitted from the client form arrive here automatically. You can also paste any WhatsApp or SMS reply below."
                 />
+                {rid && (
+                  <div className="small muted" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: autoListening ? '#16a34a' : '#2563eb',
+                      }}
+                    />
+                    <span>
+                      Listening automatically for client form submissions{autoListening ? ' (cloud relay active)' : ' (browser sync active)'}
+                    </span>
+                  </div>
+                )}
                 <textarea
                   rows={3}
                   value={replyInput}
@@ -1344,8 +1601,8 @@ export default function Freelancer() {
 
       <footer className="foot small muted">
         {engineMode === 'ai'
-          ? 'Smart AI mode sends your pasted request to Google Gemini (gemini-4-hydrogen with Flash fallback) via /api/analyze for extraction (not stored by BriefReady); all edits and replies stay in your browser.'
-          : 'Fast Rules mode runs 100% locally in your browser and saves on this device only. Nothing leaves your device.'}
+          ? 'Smart AI mode uses Google Gemini (gemini-4-hydrogen with Flash fallback) via /api/analyze and automatically switches to offline Fast Rules if slow (>10s) or unavailable; form replies sync automatically via /api/reply.'
+          : 'Fast Rules mode runs 100% locally in your browser with zero external AI calls; form replies can sync automatically via /api/reply or work manually offline.'}
       </footer>
 
       <div className={`toast ${toast ? 'show' : ''}`} role="status" aria-live="polite">

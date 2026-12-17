@@ -478,6 +478,7 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
 .notice { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13.5px; }
 .notice-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-line); }
 .notice-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-line); }
+.notice-info { background: var(--primary-soft); color: var(--primary); border: 1px solid #bfdbfe; }
 
 /* ============================================================
    Empty state, footer, toast

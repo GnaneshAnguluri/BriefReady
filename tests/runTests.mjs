@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { analyzeMessage } from '../src/engine/analyze.js';
-import { verifyAndBuildAnalysis } from '../src/engine/aiAnalyze.js';
+import { verifyAndBuildAnalysis, analyzeWithAI } from '../src/engine/aiAnalyze.js';
 import { clarity, trafficLight } from '../src/engine/score.js';
 import { pickQuestions, getActiveFollowUps } from '../src/engine/questions.js';
 import { readLink } from '../src/engine/link.js';
@@ -518,6 +518,119 @@ test('AI customQuestions round-trip through ClientForm link and reply merge', as
   assert.equal(merged.followUpDetails[0].value, 'Pickup only');
   const deliv = buildDeliverables(merged.items, merged.followUpDetails, merged.extraRequests);
   assert.ok(deliv.confirmedDeliverables.some((d) => d.text === 'Delivery: Pickup only'));
+});
+
+test('Round 3 Promise 1: api/reply POST and GET round-trip (auto-reply relay)', async () => {
+  const { default: replyHandler } = await import('../api/reply.js');
+  const mockRes = () => {
+    const out = { statusCode: 200, body: null, headers: {} };
+    return {
+      out,
+      setHeader(k, v) {
+        out.headers[k] = v;
+      },
+      status(code) {
+        out.statusCode = code;
+        return {
+          json(obj) {
+            out.body = obj;
+          },
+        };
+      },
+    };
+  };
+
+  const rid = `br_test_${Date.now()}`;
+  const sampleReply = 'Deadline: 2 to 4 weeks\n[BR:deadline=2_4w]';
+
+  const rEmptyGet = mockRes();
+  await replyHandler({ method: 'GET', query: { rid } }, rEmptyGet);
+  assert.equal(rEmptyGet.out.statusCode, 200);
+  assert.equal(rEmptyGet.out.body.found, false);
+
+  const rPost = mockRes();
+  await replyHandler({ method: 'POST', body: { rid, replyText: sampleReply } }, rPost);
+  assert.equal(rPost.out.statusCode, 200);
+  assert.equal(rPost.out.body.ok, true);
+
+  const rGet = mockRes();
+  await replyHandler({ method: 'GET', query: { rid } }, rGet);
+  assert.equal(rGet.out.statusCode, 200);
+  assert.equal(rGet.out.body.found, true);
+  assert.equal(rGet.out.body.replyText, sampleReply);
+
+  const rBad = mockRes();
+  await replyHandler({ method: 'POST', body: { rid: 'x', replyText: 'hi' } }, rBad);
+  assert.equal(rBad.out.statusCode, 400);
+});
+
+test('Round 3 Promise 2: Trilingual AI customQuestions encode/decode & Hindi reply merge', async () => {
+  const { makeLink } = await import('../src/engine/link.js');
+  const verified = verifyAndBuildAnalysis('Build a bakery website', {
+    projectType: 'website',
+    slots: {},
+    customQuestions: [
+      {
+        label: { en: 'Delivery radius', hi: 'डिलीवरी क्षेत्र', hing: 'Delivery area' },
+        question: {
+          en: 'Where will you deliver orders?',
+          hi: 'आप ऑर्डर कहाँ डिलीवर करेंगे?',
+          hing: 'Aap orders kahan deliver karoge?',
+        },
+        options: [
+          { en: 'Same city only', hi: 'सिर्फ इसी शहर में', hing: 'Sirf same city' },
+          { en: 'Pickup only', hi: 'सिर्फ पिकअप', hing: 'Sirf pickup' },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(verified.customQuestions.length, 1);
+  assert.equal(verified.customQuestions[0].textMap.hi, 'आप ऑर्डर कहाँ डिलीवर करेंगे?');
+
+  const url = makeLink(['deadline'], 'hi', '919876543210', {}, {}, verified.customQuestions, 'br_hi_1');
+  const decoded = readLink('#' + url.split('#')[1]);
+  assert.equal(decoded.lang, 'hi');
+  assert.equal(decoded.rid, 'br_hi_1');
+  assert.equal(decoded.aiQuestions[0].textMap.hi, 'आप ऑर्डर कहाँ डिलीवर करेंगे?');
+  assert.equal(decoded.aiQuestions[0].optionsMap[1].hing, 'Sirf pickup');
+
+  // Even if Hindi label/option was passed, [BR:...] encodes English canonical answer
+  const replyText = buildClientReplyText({
+    ids: ['deadline'],
+    answers: { deadline: '2_4w' },
+    aiQuestions: decoded.aiQuestions,
+    aiAnswers: { ai_q_1: 'सिर्फ पिकअप' },
+    lang: 'hi',
+  });
+  assert.ok(replyText.includes('डिलीवरी क्षेत्र: सिर्फ पिकअप'));
+  assert.ok(replyText.includes('ai_q_1=Pickup only'));
+
+  const base = analyzeMessage('Build a bakery website');
+  const merged = mergeReplyIntoBrief(base.items, replyText, { aiQuestions: decoded.aiQuestions });
+  assert.equal(merged.followUpDetails[0].value, 'Pickup only');
+});
+
+test('Round 3 Promise 3: analyzeWithAI aborts cleanly with clear slow error', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (_url, opts = {}) =>
+    new Promise((_, reject) => {
+      if (opts.signal) {
+        opts.signal.addEventListener('abort', () => {
+          const err = new Error('The operation was aborted.');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      }
+    });
+  try {
+    await assert.rejects(
+      () => analyzeWithAI('Build a website quickly', { timeoutMs: 35 }),
+      /Smart AI was too slow/
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 await chain;

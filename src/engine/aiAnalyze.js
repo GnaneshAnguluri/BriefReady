@@ -18,14 +18,26 @@ Return JSON with:
     "domain": { "status": "confirmed | unclear | missing", "value": "", "quote": null }
   },
   "customQuestions": [
-    { "label": "Short topic", "question": "Specific clarifying question tailored to this project?", "options": ["Option A", "Option B", "Option C"] }
+    {
+      "label": { "en": "Short topic", "hi": "छोटा विषय", "hing": "Short topic" },
+      "question": {
+        "en": "Specific clarifying question tailored to this project?",
+        "hi": "इस प्रोजेक्ट के बारे में स्पष्ट सवाल हिंदी में?",
+        "hing": "Is project ke baare mein specific question Hinglish mein?"
+      },
+      "options": [
+        { "en": "Option A", "hi": "विकल्प A", "hing": "Option A" },
+        { "en": "Option B", "hi": "विकल्प B", "hing": "Option B" },
+        { "en": "Option C", "hi": "विकल्प C", "hing": "Option C" }
+      ]
+    }
   ]
 }
 Rules:
 - Vague terms (jaldi, asap, modern, simple, sasta, affordable, kuch features) MUST be "unclear".
 - Every "confirmed" or "unclear" quote MUST be an exact verbatim substring from the input message.
 - Never guess or invent missing details.
-- Include 1 to 2 short customQuestions tailored to the project's domain/features, skipping anything already confirmed.`;
+- Include 1 to 2 short customQuestions tailored to the project's domain/features, skipping anything already confirmed, with concise en, hi, and hing strings.`;
 
 /**
  * Applies BriefReady's No-Invention Guardrail to raw AI JSON output.
@@ -93,20 +105,47 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
     states[slot.id] = item;
   }
 
+  const pickLocField = (val, fallback = '', maxLen = 180) => {
+    if (typeof val === 'string') {
+      const s = val.trim().slice(0, maxLen);
+      return { str: s || fallback, map: null };
+    }
+    if (val && typeof val === 'object') {
+      const en = (typeof val.en === 'string' ? val.en.trim() : fallback).slice(0, maxLen) || fallback;
+      const hi = (typeof val.hi === 'string' ? val.hi.trim() : en).slice(0, maxLen) || en;
+      const hing = (typeof val.hing === 'string' ? val.hing.trim() : en).slice(0, maxLen) || en;
+      return { str: en, map: { en, hi, hing } };
+    }
+    return { str: fallback, map: null };
+  };
+
   const customQuestions = Array.isArray(aiData?.customQuestions)
     ? aiData.customQuestions
-        .filter((q) => q && typeof q.question === 'string' && q.question.trim())
-        .map((q, idx) => ({
-          id: `ai_q_${idx + 1}`,
-          label: typeof q.label === 'string' && q.label.trim() ? q.label.trim() : 'Project detail',
-          priority: 'nice',
-          isAI: true,
-          text: q.question.trim(),
-          defaultText: q.question.trim(),
-          options: Array.isArray(q.options)
-            ? q.options.filter((o) => typeof o === 'string' && o.trim()).slice(0, 4)
-            : [],
-        }))
+        .map((q, idx) => {
+          if (!q) return null;
+          const qLoc = pickLocField(q.question, '', 180);
+          if (!qLoc.str) return null;
+          const lLoc = pickLocField(q.label, 'Project detail', 40);
+          const normOpts = Array.isArray(q.options)
+            ? q.options.map((o) => pickLocField(o, '', 50)).filter((o) => o.str).slice(0, 4)
+            : [];
+          const hasOptMap = normOpts.some((o) => o.map);
+          return {
+            id: `ai_q_${idx + 1}`,
+            label: lLoc.str,
+            labelMap: lLoc.map,
+            priority: 'nice',
+            isAI: true,
+            text: qLoc.str,
+            textMap: qLoc.map,
+            defaultText: qLoc.str,
+            options: normOpts.map((o) => o.str),
+            optionsMap: hasOptMap
+              ? normOpts.map((o) => o.map || { en: o.str, hi: o.str, hing: o.str })
+              : null,
+          };
+        })
+        .filter(Boolean)
     : [];
 
   return refineBrief({
@@ -125,14 +164,14 @@ export function verifyAndBuildAnalysis(originalText, aiData) {
 /**
  * Calls either the Vercel /api/analyze proxy or Gemini directly if user supplied a local key.
  */
-export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
+export async function analyzeWithAI(originalText, { apiKey = '', timeoutMs = 10500 } = {}) {
   const text = String(originalText || '').trim();
   if (!text) {
     throw new Error('Please paste a client message first.');
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     let aiData;
@@ -156,7 +195,7 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
         };
         if (thinkingBudget !== null) generationConfig.thinkingConfig = { thinkingBudget };
         const perCall = new AbortController();
-        const perTimer = setTimeout(() => perCall.abort(), model === 'gemini-4-hydrogen' ? 14000 : 10000);
+        const perTimer = setTimeout(() => perCall.abort(), model === 'gemini-4-hydrogen' ? 8500 : 5000);
         const onOuterAbort = () => perCall.abort();
         controller.signal.addEventListener('abort', onOuterAbort, { once: true });
         try {
@@ -190,7 +229,9 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
             res = await sendReq(model, null);
           }
         } catch {
-          if (controller.signal.aborted) throw new Error('AI request timed out.');
+          if (controller.signal.aborted) {
+            throw new Error(`Smart AI was too slow (>${Math.round(timeoutMs / 1000)}s).`);
+          }
           lastStatus = 504;
           lastMsg = `${model} timed out; trying fallback.`;
           continue;
@@ -247,12 +288,20 @@ export async function analyzeWithAI(originalText, { apiKey = '' } = {}) {
         throw new Error(`Gemini API error (${lastStatus}): ${lastMsg}`);
       }
     } else {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({ text }),
-      });
+      let res;
+      try {
+        res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({ text }),
+        });
+      } catch (err) {
+        if (controller.signal.aborted) {
+          throw new Error(`Smart AI was too slow (>${Math.round(timeoutMs / 1000)}s).`);
+        }
+        throw new Error(err?.message || 'Could not reach Smart AI endpoint.');
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `AI endpoint unavailable (${res.status}).`);

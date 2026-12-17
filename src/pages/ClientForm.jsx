@@ -8,6 +8,7 @@ export default function ClientForm({
   ids,
   initialLang = 'en',
   to = '',
+  rid = '',
   quotes = {},
   customPrompts = {},
   aiQuestions = [],
@@ -19,6 +20,7 @@ export default function ClientForm({
   const [extraText, setExtraText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [submittedReply, setSubmittedReply] = useState('');
+  const [deliveryStatus, setDeliveryStatus] = useState('idle');
   const [copied, setCopied] = useState(false);
 
   const ui = CLIENT_UI_TEXT[lang] || CLIENT_UI_TEXT.en;
@@ -70,7 +72,7 @@ export default function ClientForm({
     rec.start();
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     const text = buildClientReplyText({
       ids,
@@ -82,6 +84,51 @@ export default function ClientForm({
       lang,
     });
     setSubmittedReply(text);
+
+    if (!rid || !text) {
+      setDeliveryStatus('idle');
+      return;
+    }
+
+    setDeliveryStatus('sending');
+    const payload = { rid, replyText: text, sentAt: Date.now() };
+    let localDelivered = false;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('briefready-replies');
+        ch.postMessage(payload);
+        ch.close();
+        localDelivered = true;
+      }
+    } catch {
+      // Ignore BroadcastChannel unavailability
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(`briefready_reply_${rid}`, JSON.stringify(payload));
+        localDelivered = true;
+      }
+    } catch {
+      // Ignore localStorage quota/private-mode errors
+    }
+
+    try {
+      const res = await fetch('/api/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rid, replyText: text }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data.ok) {
+          setDeliveryStatus('relay');
+          return;
+        }
+      }
+      setDeliveryStatus(localDelivered ? 'local' : 'failed');
+    } catch {
+      setDeliveryStatus(localDelivered ? 'local' : 'failed');
+    }
   }
 
   return (
@@ -130,7 +177,7 @@ export default function ClientForm({
           {validIds.map((slotId, idx) => {
             const q = QUESTIONS[slotId];
             const prompt =
-              customPrompts[slotId] ||
+              (lang === initialLang && customPrompts[slotId]) ||
               (quotes[slotId]
                 ? (q.vague[lang] || q.vague.en).replace('{quote}', quotes[slotId])
                 : q.missing[lang] || q.missing.en);
@@ -168,27 +215,30 @@ export default function ClientForm({
 
           {aiQuestions.map((aq, idx) => {
             const selected = aiAnswers[aq.id] || '';
+            const aqLabel = aq.labelMap?.[lang] || aq.label;
+            const aqText = aq.textMap?.[lang] || aq.text;
             return (
               <div key={aq.id} className="card q-card followup-card">
                 <div className="q-num" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>
-                    {validIds.length + idx + 1} / {totalQuestions} · {aq.label}
+                    {validIds.length + idx + 1} / {totalQuestions} · {aqLabel}
                   </span>
-                  <span className="badge b-confirmed" style={{ fontSize: 11 }}>AI tailored</span>
+                  <span className="badge b-confirmed" style={{ fontSize: 11 }}>{ui.aiTailoredBadge}</span>
                 </div>
-                <h3 className="card-title">{aq.text}</h3>
+                <h3 className="card-title">{aqText}</h3>
                 {aq.options.length > 0 ? (
                   <div className="option-grid">
-                    {aq.options.map((opt) => {
-                      const isSelected = selected === opt;
+                    {aq.options.map((opt, optIdx) => {
+                      const optDisplay = aq.optionsMap?.[optIdx]?.[lang] || opt;
+                      const isSelected = selected === opt || selected === optDisplay;
                       return (
                         <button
-                          key={opt}
+                          key={`${aq.id}_${optIdx}`}
                           type="button"
                           className={`option-btn ${isSelected ? 'selected' : ''}`}
                           onClick={() => setAiAnswers((prev) => ({ ...prev, [aq.id]: opt }))}
                         >
-                          <span>{opt}</span>
+                          <span>{optDisplay}</span>
                           <span>{isSelected ? '✓' : ''}</span>
                         </button>
                       );
@@ -200,7 +250,7 @@ export default function ClientForm({
                     style={{ marginTop: 10 }}
                     value={selected}
                     onChange={(e) => setAiAnswers((prev) => ({ ...prev, [aq.id]: e.target.value }))}
-                    placeholder="Type your answer..."
+                    placeholder={ui.typeAnswerPlaceholder}
                   />
                 )}
               </div>
@@ -277,8 +327,25 @@ export default function ClientForm({
       {submittedReply && (
         <div className="card" style={{ marginTop: 16 }}>
           <h3 className="card-title">{ui.readyTitle}</h3>
+          {rid && deliveryStatus !== 'idle' && (
+            <div
+              className={`notice ${
+                deliveryStatus === 'relay'
+                  ? 'notice-ok'
+                  : deliveryStatus === 'failed'
+                    ? 'notice-warn'
+                    : 'notice-info'
+              }`}
+              style={{ marginTop: 10, marginBottom: 10 }}
+            >
+              {deliveryStatus === 'sending' && `⏳ ${ui.autoSending}`}
+              {deliveryStatus === 'relay' && `✅ ${ui.autoSentRelay}`}
+              {deliveryStatus === 'local' && `💾 ${ui.autoSentLocal}`}
+              {deliveryStatus === 'failed' && `⚠️ ${ui.autoSendFail}`}
+            </div>
+          )}
           <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '4px 0 10px' }}>
-            {ui.readySub}
+            {rid && deliveryStatus === 'relay' ? ui.manualBackupLabel : ui.readySub}
           </p>
           <div className="proof-box mono" style={{ fontSize: 12 }}>
             {submittedReply}

@@ -18,6 +18,7 @@ export default function App() {
         ids={route.ids}
         initialLang={route.lang}
         to={route.to}
+        rid={route.rid}
         quotes={route.quotes}
         customPrompts={route.customPrompts}
         aiQuestions={route.aiQuestions}

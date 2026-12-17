@@ -65,10 +65,26 @@ export function buildClientReplyText({
   for (const aq of aiQuestions) {
     const ans = aiAnswers[aq.id];
     if (!ans || !String(ans).trim()) continue;
-    const cleanAns = cleanCodeVal(ans);
-    if (!cleanAns) continue;
-    lines.push(`${aq.label}: ${cleanAns}`);
-    codeParts.push(`${aq.id}=${cleanAns}`);
+    const rawAns = String(ans).trim();
+    const opts = Array.isArray(aq.options) ? aq.options : [];
+    const optsMap = Array.isArray(aq.optionsMap) ? aq.optionsMap : [];
+    let matchedIdx = opts.findIndex((o) => o === rawAns);
+    if (matchedIdx === -1 && optsMap.length > 0) {
+      matchedIdx = optsMap.findIndex(
+        (m) => m && (m.en === rawAns || m.hi === rawAns || m.hing === rawAns)
+      );
+    }
+    const canonicalAns = cleanCodeVal(
+      matchedIdx >= 0 ? opts[matchedIdx] || optsMap[matchedIdx]?.en || rawAns : rawAns
+    );
+    if (!canonicalAns) continue;
+    const dispLabel = aq.labelMap?.[lang] || aq.label;
+    const dispAns =
+      matchedIdx >= 0 && optsMap[matchedIdx]?.[lang]
+        ? optsMap[matchedIdx][lang]
+        : cleanCodeVal(rawAns);
+    lines.push(`${dispLabel}: ${dispAns}`);
+    codeParts.push(`${aq.id}=${canonicalAns}`);
   }
 
   const trimmedExtra = String(extra || '').trim();
