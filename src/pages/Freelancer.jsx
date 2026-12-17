@@ -388,6 +388,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
   const [replyNotice, setReplyNotice] = useState(null);
   const [followUpDetails, setFollowUpDetails] = useState(initialProject?.followUpDetails ?? []);
   const [extraRequests, setExtraRequests] = useState(initialProject?.extraRequests ?? []);
+  const [extraDecisions, setExtraDecisions] = useState(() => initialProject?.extraDecisions || {});
   const [approval, setApproval] = useState(() => initialProject?.approval || null);
   const [changeRequestInput, setChangeRequestInput] = useState('');
 
@@ -434,6 +435,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       questionEdits,
       followUpDetails,
       extraRequests,
+      extraDecisions,
       approval,
       phone,
     };
@@ -452,7 +454,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
       }
       return next;
     });
-  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, approval, phone]);
+  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, extraDecisions, approval, phone]);
 
   const groups = useMemo(
     () => ({
@@ -518,6 +520,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     if (!preserveRid && text !== analysis.originalText) {
       setRid(makeReplyId());
       setLastAutoReplyAt(0);
+      setExtraDecisions({});
       setApproval(null);
       setChangeRequestInput('');
     }
@@ -665,6 +668,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     setQuestionEdits(proj.questionEdits ?? {});
     setFollowUpDetails(proj.followUpDetails ?? []);
     setExtraRequests(proj.extraRequests ?? []);
+    setExtraDecisions(proj.extraDecisions || {});
     setApproval(proj.approval || null);
     setChangeRequestInput('');
     setPhone(proj.phone ?? '');
@@ -711,6 +715,7 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
     setQuestionEdits({});
     setFollowUpDetails([]);
     setExtraRequests([]);
+    setExtraDecisions({});
     setApproval(null);
     setChangeRequestInput('');
     setLink('');
@@ -1697,27 +1702,79 @@ export default function Freelancer({ user = null, onSignOut = null, onOpenAuth =
                     </li>
                   ))}
                   {deliverables.extraApprovals.map((e) => {
-                    const dec = approval?.extraDecisions?.[e.id];
+                    const dec = approval?.extraDecisions?.[e.id] || extraDecisions[e.id];
                     return (
-                      <li key={e.id} className="ck-extra">
+                      <li
+                        key={e.id}
+                        className={dec === 'approved' ? 'ck-done' : 'ck-extra'}
+                        style={{ flexWrap: 'wrap', gap: 8 }}
+                      >
                         <span className="ck-box">{dec === 'approved' ? '✓' : dec === 'rejected' ? '✕' : '+'}</span>
-                        <span>{e.text}</span>
-                        <span
-                          className={`ck-src ${dec === 'approved' ? '' : 'ck-assume'}`}
-                          style={
-                            dec === 'approved'
-                              ? { color: 'var(--ok)', fontWeight: 600 }
-                              : dec === 'rejected'
-                                ? { color: 'var(--bad)', fontWeight: 600 }
-                                : undefined
-                          }
-                        >
-                          {dec === 'approved'
-                            ? 'Approved by client'
-                            : dec === 'rejected'
-                              ? 'Rejected by client'
-                              : 'extra request, needs approval'}
+                        <span style={{ flex: '1 1 160px', textDecoration: dec === 'rejected' ? 'line-through' : 'none', opacity: dec === 'rejected' ? 0.65 : 1 }}>
+                          {e.text}
                         </span>
+                        {!approval ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${dec === 'approved' ? 'btn-wa' : 'btn-ghost'}`}
+                              style={{ padding: '3px 9px', fontSize: 12 }}
+                              onClick={() => {
+                                setExtraDecisions((prev) => ({ ...prev, [e.id]: 'approved' }));
+                                notify(`Approved extra request: "${e.text}"`);
+                              }}
+                            >
+                              {dec === 'approved' ? '✓ Approved' : 'Approve'}
+                            </button>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${dec === 'rejected' ? 'btn-primary' : 'btn-ghost'}`}
+                              style={{
+                                padding: '3px 9px',
+                                fontSize: 12,
+                                ...(dec === 'rejected' ? { background: 'var(--bad)', borderColor: 'var(--bad)' } : {}),
+                              }}
+                              onClick={() => {
+                                setExtraDecisions((prev) => ({ ...prev, [e.id]: 'rejected' }));
+                                notify(`Rejected extra request: "${e.text}"`);
+                              }}
+                            >
+                              {dec === 'rejected' ? '✕ Rejected' : 'Reject'}
+                            </button>
+                            {dec && (
+                              <button
+                                type="button"
+                                className="link-btn small"
+                                onClick={() =>
+                                  setExtraDecisions((prev) => {
+                                    const next = { ...prev };
+                                    delete next[e.id];
+                                    return next;
+                                  })
+                                }
+                              >
+                                ↺
+                              </button>
+                            )}
+                          </span>
+                        ) : (
+                          <span
+                            className={`ck-src ${dec === 'approved' ? '' : 'ck-assume'}`}
+                            style={
+                              dec === 'approved'
+                                ? { color: 'var(--ok)', fontWeight: 600 }
+                                : dec === 'rejected'
+                                  ? { color: 'var(--bad)', fontWeight: 600 }
+                                  : undefined
+                            }
+                          >
+                            {dec === 'approved'
+                              ? 'Approved by client'
+                              : dec === 'rejected'
+                                ? 'Rejected by client'
+                                : 'extra request, needs approval'}
+                          </span>
+                        )}
                       </li>
                     );
                   })}
