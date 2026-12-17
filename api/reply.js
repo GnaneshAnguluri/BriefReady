@@ -2,29 +2,10 @@
 // Relays client form submissions back to the freelancer screen without manual pasting.
 // Uses Upstash Redis / Vercel KV when configured, with an in-memory fallback for warm/local runs.
 
+import { getRedisConfig, redisFetch } from './_redis.js';
+
 const memStore = (globalThis.__briefreadyReplyStore ||= new Map());
 const RID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
-
-function getRedisConfig() {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
-}
-
-async function redisFetch(cfg, path, method = 'GET', body = null) {
-  const res = await fetch(`${cfg.url}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    ...(body ? { body } : {}),
-  });
-  if (!res.ok) {
-    throw new Error(`Redis error (${res.status})`);
-  }
-  return res.json();
-}
 
 function pruneMemory() {
   const now = Date.now();

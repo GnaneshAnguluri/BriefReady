@@ -2,7 +2,7 @@
 
 **Don't guess the brief. Clarify it.**
 
-BriefReady is a React + Vite web app (with `/api/analyze` and `/api/reply` Vercel serverless functions) that helps freelancers turn vague client messages (English, Hindi, or Hinglish) into verified, quote-locked project briefs and deliverables checklists.
+BriefReady is a React + Vite web app (with `/api/analyze`, `/api/reply`, and `/api/auth` Vercel serverless functions) that helps freelancers turn vague client messages (English, Hindi, or Hinglish) into verified, quote-locked project briefs and deliverables checklists.
 
 ## What the judge sees (central workflow)
 1. **Paste** a vague request (or click an example) and press **Create fresh brief**.
@@ -21,7 +21,8 @@ BriefReady is a React + Vite web app (with `/api/analyze` and `/api/reply` Verce
 - **Multi-Brief Local History**: Save, switch between, and delete multiple client drafts in `localStorage` without losing edits.
 - **Full Trilingual Client Form (English, Hindi, Hinglish)**: Carries fixed questions, dynamic follow-ups, AND trilingual AI-tailored questions into the shareable `#form=` link with full Hindi (`हिंदी`) and Hinglish UI labels, placeholders, badges, and language switching.
 - **Automatic Client Replies (Zero Pasting Needed)**: When a client submits the form, answers are pushed directly back to the freelancer's open brief via `BroadcastChannel` + `localStorage` (same-browser instant sync) and `/api/reply` (supports Vercel KV / Upstash Redis with in-memory fallback), while keeping WhatsApp, SMS, and manual paste ready as backups.
-- **Tested**: `npm test` runs 36 unit and corpus suites, including 41 realistic client messages, AI guardrail checks, context-aware risks, quote-lock formatting, trilingual AI questions, auto-reply relay tests, and slow-AI fallback verification.
+- **Freelancer Sign In / Sign Up + Guest Access**: Dedicated Sign In / Sign Up page backed by `/api/auth` (salted `scrypt` hashing + HMAC session tokens, Upstash Redis / Vercel KV support, and local offline fallback) plus account-scoped saved briefs and 1-click **Continue as Guest**. Shared client links (`#form=...`) stay frictionless with zero login required.
+- **Tested**: `npm test` runs 38 unit and corpus suites, including 41 realistic client messages, AI guardrail checks, context-aware risks, quote-lock formatting, trilingual AI questions, auto-reply relay tests, slow-AI fallback verification, and Sign In / Sign Up auth tests.
 
 ## External Services & AI Disclosure
 - **Smart AI Mode**: When Smart AI runs, the pasted client message is sent to `/api/analyze` (Google Gemini `gemini-4-hydrogen` with automatic Flash fallback) strictly to extract structured brief JSON. BriefReady does not store brief messages on the AI endpoint, and every AI-extracted `Confirmed` requirement is verified verbatim against the original text in code.

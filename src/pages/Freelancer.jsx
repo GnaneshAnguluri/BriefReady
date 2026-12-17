@@ -10,6 +10,7 @@ import { formatBrief, formatQuestionsMessage, formatClientScope, formatFormInvit
 import { findRisks } from '../engine/risks.js';
 import { UNCLEAR_HINTS, MISSING_HINTS, VERDICT } from '../data/hints.js';
 import { copyText } from '../utils/clipboard.js';
+import { getProjectsStorageKey } from '../engine/auth.js';
 
 const SAMPLES = [
   { label: 'Vague website', text: 'Build a modern website quickly.' },
@@ -29,8 +30,6 @@ const LANGS = [
   { id: 'hing', label: 'Hinglish' },
 ];
 
-const STORE_KEY = 'briefready-enhanced:v2';
-const PROJECTS_KEY = 'briefready-projects:v1';
 const quotesOf = (it) => (it.quotes?.length ? it.quotes : it.quote ? [it.quote] : []);
 
 function makeBriefTitle(rawInput, projectType) {
@@ -47,16 +46,16 @@ function makeReplyId() {
   return `br_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function loadSavedProjects() {
+function loadSavedProjects(storageCfg) {
   try {
-    const rawList = localStorage.getItem(PROJECTS_KEY);
+    const rawList = localStorage.getItem(storageCfg.projectsKey);
     if (rawList) {
       const parsed = JSON.parse(rawList);
       if (Array.isArray(parsed?.list) && parsed.list.length > 0) {
         return parsed;
       }
     }
-    const legacyRaw = localStorage.getItem(STORE_KEY);
+    const legacyRaw = storageCfg.legacyKey ? localStorage.getItem(storageCfg.legacyKey) : null;
     if (legacyRaw) {
       const legacy = JSON.parse(legacyRaw);
       if (legacy) {
@@ -71,6 +70,13 @@ function loadSavedProjects() {
     /* ignore corrupted storage */
   }
   return null;
+}
+
+function getInitials(name = 'BR') {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'BR';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 /* ------------------------------------------------------------------ */
@@ -304,8 +310,9 @@ function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, original
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
-export default function Freelancer() {
-  const initialStore = useRef(loadSavedProjects()).current;
+export default function Freelancer({ user = null, onSignOut = null, onOpenAuth = null }) {
+  const storageCfg = useRef(getProjectsStorageKey(user)).current;
+  const initialStore = useRef(loadSavedProjects(storageCfg)).current;
   const initialProject =
     initialStore?.list?.find((p) => p.id === initialStore.activeId) || initialStore?.list?.[0] || null;
 
@@ -431,14 +438,16 @@ export default function Freelancer() {
         ? prev.map((p) => (p.id === activeProjectId ? snapshot : p))
         : [snapshot, ...prev].slice(0, 15);
       try {
-        localStorage.setItem(PROJECTS_KEY, JSON.stringify({ activeId: activeProjectId, list: next }));
-        localStorage.setItem(STORE_KEY, JSON.stringify(snapshot));
+        localStorage.setItem(storageCfg.projectsKey, JSON.stringify({ activeId: activeProjectId, list: next }));
+        if (storageCfg.legacyKey) {
+          localStorage.setItem(storageCfg.legacyKey, JSON.stringify(snapshot));
+        }
       } catch {
         /* storage unavailable: the app still works without it */
       }
       return next;
     });
-  }, [activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
+  }, [storageCfg, activeProjectId, rid, lastAutoReplyAt, score, rawInput, analysis.originalText, analysis.projectType, analysis.customQuestions, analysis.mode, engineMode, items, questionEdits, followUpDetails, extraRequests, phone]);
 
   const groups = useMemo(
     () => ({
@@ -707,7 +716,7 @@ export default function Freelancer() {
       switchBrief(remaining[0]);
     } else {
       try {
-        localStorage.setItem(PROJECTS_KEY, JSON.stringify({ activeId: activeProjectId, list: remaining }));
+        localStorage.setItem(storageCfg.projectsKey, JSON.stringify({ activeId: activeProjectId, list: remaining }));
       } catch {
         /* ignore */
       }
@@ -976,11 +985,42 @@ export default function Freelancer() {
             <p className="brand-sub">Turn a vague client request into a clear brief. Nothing guessed.</p>
           </div>
         </div>
-        <ol className="steps" aria-label="How it works">
-          <li><span>1</span>Paste the request</li>
-          <li><span>2</span>Review &amp; edit the brief</li>
-          <li><span>3</span>Ask the client, then copy</li>
-        </ol>
+        <div className="topbar-right">
+          <ol className="steps" aria-label="How it works">
+            <li><span>1</span>Paste the request</li>
+            <li><span>2</span>Review &amp; edit the brief</li>
+            <li><span>3</span>Ask the client, then copy</li>
+          </ol>
+          {user && (
+            <div className="account-pill" aria-label="Signed in account">
+              <span className="account-avatar" aria-hidden="true">
+                {getInitials(user.name)}
+              </span>
+              <span className="account-name" title={user.email || 'Guest session'}>
+                {user.name}
+              </span>
+              {user.isGuest && onOpenAuth ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onOpenAuth('signin')}
+                >
+                  Sign In
+                </button>
+              ) : (
+                onSignOut && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={onSignOut}
+                  >
+                    Sign out
+                  </button>
+                )
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
       <div className="drafts-bar" aria-label="Saved briefs">

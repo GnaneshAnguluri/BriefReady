@@ -633,5 +633,130 @@ test('Round 3 Promise 3: analyzeWithAI aborts cleanly with clear slow error', as
   }
 });
 
+test('Auth API: signup, duplicate guard, signin, wrong password, and token verify', async () => {
+  const { default: authHandler } = await import('../api/auth.js');
+  const mockRes = () => {
+    const out = { statusCode: 200, body: null, headers: {} };
+    return {
+      out,
+      setHeader(k, v) {
+        out.headers[k] = v;
+      },
+      status(code) {
+        out.statusCode = code;
+        return {
+          json(obj) {
+            out.body = obj;
+          },
+        };
+      },
+    };
+  };
+
+  const testEmail = `freelancer_${Date.now()}@example.com`;
+
+  const rSignup = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'signup', name: 'Gnanesh', email: testEmail, password: 'secret123' } },
+    rSignup
+  );
+  assert.equal(rSignup.out.statusCode, 201);
+  assert.equal(rSignup.out.body.user.email, testEmail);
+  assert.ok(rSignup.out.body.token);
+
+  const rDup = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'signup', name: 'Gnanesh', email: testEmail, password: 'secret123' } },
+    rDup
+  );
+  assert.equal(rDup.out.statusCode, 409);
+
+  const rBadPw = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'signin', email: testEmail, password: 'wrong' } },
+    rBadPw
+  );
+  assert.equal(rBadPw.out.statusCode, 401);
+
+  const rMissing = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'signin', email: 'nobody@example.com', password: 'secret123' } },
+    rMissing
+  );
+  assert.equal(rMissing.out.statusCode, 404);
+
+  const rSignin = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'signin', email: testEmail, password: 'secret123' } },
+    rSignin
+  );
+  assert.equal(rSignin.out.statusCode, 200);
+  assert.equal(rSignin.out.body.user.name, 'Gnanesh');
+
+  const rVerify = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'verify', token: rSignin.out.body.token } },
+    rVerify
+  );
+  assert.equal(rVerify.out.statusCode, 200);
+  assert.equal(rVerify.out.body.valid, true);
+  assert.equal(rVerify.out.body.user.email, testEmail);
+
+  const rTampered = mockRes();
+  await authHandler(
+    { method: 'POST', body: { action: 'verify', token: `${rSignin.out.body.token}x` } },
+    rTampered
+  );
+  assert.equal(rTampered.out.statusCode, 401);
+  assert.equal(rTampered.out.body.valid, false);
+});
+
+test('Client auth validation, storage key isolation, and offline session flow', async () => {
+  const authMod = await import('../src/engine/auth.js');
+  assert.equal(authMod.validateSignUp({ name: 'A', email: 'x@y.com', password: '123456', confirmPassword: '123456' }).ok, false);
+  assert.equal(authMod.validateSignUp({ name: 'Gnanesh', email: 'g@studio.com', password: 'password', confirmPassword: 'mismatch' }).ok, false);
+  assert.equal(authMod.validateSignIn({ email: 'bad', password: '123' }).ok, false);
+
+  assert.equal(authMod.getProjectsStorageKey(null).projectsKey, 'briefready-projects:v1');
+  assert.equal(authMod.getProjectsStorageKey({ id: 'guest', isGuest: true }).projectsKey, 'briefready-projects:v1');
+  assert.equal(authMod.getProjectsStorageKey({ id: 'u_abc', isGuest: false }).projectsKey, 'briefready-projects:u_abc');
+
+  const origStorage = globalThis.localStorage;
+  const origFetch = globalThis.fetch;
+  const storeMap = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+    removeItem: (k) => storeMap.delete(k),
+  };
+  globalThis.fetch = async () => {
+    throw new Error('offline');
+  };
+  try {
+    const s1 = await authMod.signUp({
+      name: 'Sanskriti',
+      email: 'sanskriti@studio.com',
+      password: 'password123',
+      confirmPassword: 'password123',
+    });
+    assert.equal(s1.user.name, 'Sanskriti');
+    assert.equal(authMod.getCurrentSession().user.email, 'sanskriti@studio.com');
+
+    authMod.signOut();
+    assert.equal(authMod.getCurrentSession(), null);
+
+    await assert.rejects(
+      () => authMod.signIn({ email: 'sanskriti@studio.com', password: 'wrong' }),
+      /Incorrect email or password/
+    );
+
+    const s2 = await authMod.signIn({ email: 'sanskriti@studio.com', password: 'password123' });
+    assert.equal(s2.user.name, 'Sanskriti');
+  } finally {
+    globalThis.localStorage = origStorage;
+    globalThis.fetch = origFetch;
+  }
+});
+
 await chain;
 console.log(failed ? `\n${failed} failed, ${passed} passed.` : `\nAll ${passed} test suites passed!`);
