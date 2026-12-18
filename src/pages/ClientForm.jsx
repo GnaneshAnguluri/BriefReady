@@ -132,7 +132,7 @@ export default function ClientForm({
   }
 
   return (
-    <div className="client-shell">
+    <div className="client-shell clarification-shell">
       <div className="card client-head">
         <div className="brand" style={{ marginBottom: 12 }}>
           <div className="brand-mark">BR</div>
@@ -151,7 +151,7 @@ export default function ClientForm({
             <button
               key={l.id}
               type="button"
-              className={lang === l.id ? 'on' : ''}
+              aria-pressed={lang === l.id} className={lang === l.id ? 'on' : ''}
               onClick={() => setLang(l.id)}
             >
               {l.label}
@@ -200,7 +200,7 @@ export default function ClientForm({
                       <button
                         key={opt.id}
                         type="button"
-                        className={`option-btn ${isSelected ? 'selected' : ''}`}
+                        aria-pressed={isSelected} className={`option-btn ${isSelected ? 'selected' : ''}`}
                         onClick={() => toggleOption(slotId, opt.id, q.type, false)}
                       >
                         <span>{opt[lang] || opt.en}</span>
@@ -235,7 +235,7 @@ export default function ClientForm({
                         <button
                           key={`${aq.id}_${optIdx}`}
                           type="button"
-                          className={`option-btn ${isSelected ? 'selected' : ''}`}
+                          aria-pressed={isSelected} className={`option-btn ${isSelected ? 'selected' : ''}`}
                           onClick={() => setAiAnswers((prev) => ({ ...prev, [aq.id]: opt }))}
                         >
                           <span>{optDisplay}</span>
@@ -277,7 +277,7 @@ export default function ClientForm({
                       <button
                         key={opt.id}
                         type="button"
-                        className={`option-btn ${isSelected ? 'selected' : ''}`}
+                        aria-pressed={isSelected} className={`option-btn ${isSelected ? 'selected' : ''}`}
                         onClick={() => toggleOption(fId, opt.id, fq.type, true)}
                       >
                         <span>{opt[lang] || opt.en}</span>
@@ -316,7 +316,7 @@ export default function ClientForm({
 
           <button
             type="submit"
-            className="btn btn-primary btn-block"
+            className="btn btn-primary btn-block client-submit"
             disabled={answeredCount === 0 && !extraText.trim()}
           >
             {ui.submitBtn}

@@ -100,7 +100,7 @@ function ScoreRing({ score, light }) {
           strokeDashoffset={c - (c * score) / 100}
         />
       </svg>
-      <span className="ring-label">{score}%</span>
+      <span className="ring-label"><strong>{score}%</strong><small>Clarity</small></span>
     </div>
   );
 }
@@ -120,7 +120,7 @@ function StatusBadge({ item }) {
   return <span className="badge b-missing">To be confirmed</span>;
 }
 
-function SectionHead({ tone, icon, title, count, hint }) {
+function SectionHead({ tone, icon, title, count, hint, collapsed, controls, onToggle }) {
   return (
     <div className={`section-head tone-${tone}`}>
       <span className="section-icon" aria-hidden="true">
@@ -132,6 +132,14 @@ function SectionHead({ tone, icon, title, count, hint }) {
         </h3>
         {hint && <p>{hint}</p>}
       </div>
+      {onToggle && (
+        <button type="button" className="section-toggle"
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${title}`}
+          aria-expanded={!collapsed} aria-controls={controls}
+          onClick={onToggle} title={collapsed ? 'Expand section' : 'Collapse section'}>
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
+        </button>
+      )}
     </div>
   );
 }
@@ -368,7 +376,9 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
   const [rid, setRid] = useState(() => initialProject?.rid || makeReplyId());
   const [lastAutoReplyAt, setLastAutoReplyAt] = useState(() => initialProject?.lastAutoReplyAt || 0);
   const [autoListening, setAutoListening] = useState(false);
-  const [rightTab, setRightTab] = useState('all');
+  const [rightTab, setRightTab] = useState('brief');
+  const [collapsedGroups, setCollapsedGroups] = useState({});
+  const tabsRef = useRef(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isMergingReply, setIsMergingReply] = useState(false);
   const [aiNotice, setAiNotice] = useState(null);
@@ -392,7 +402,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
   const [approval, setApproval] = useState(() => initialProject?.approval || null);
   const [changeRequestInput, setChangeRequestInput] = useState('');
 
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 920);
+  const [menuProjectId, setMenuProjectId] = useState(null);
   const [sidebarQuery, setSidebarQuery] = useState('');
   const [customTitle, setCustomTitle] = useState(() => initialProject?.customTitle || null);
   const [renamingId, setRenamingId] = useState(null);
@@ -1327,9 +1338,27 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
 
   function selectItem(id) {
     setActiveId(id);
-    const el = document.getElementById(`item-${id}`);
-    if (el && !el.contains(document.activeElement)) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const group = Object.keys(groups).find((key) => groups[key].some((item) => item.id === id));
+    if (group) setCollapsedGroups((prev) => ({ ...prev, [group]: false }));
+    if (rightTab !== 'all' && rightTab !== 'brief') setRightTab('brief');
+    // Wait for the UI to re-render before jumping to the evidence-linked item.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.getElementById(`item-${id}`);
+      if (el && !el.contains(document.activeElement)) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }));
+  }
+
+  function toggleGroup(key) {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  function changeWorkspaceTab(tab) {
+    setRightTab(tab);
+    const nav = tabsRef.current;
+    if (nav && nav.getBoundingClientRect().top < 70) {
+      nav.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
@@ -1432,13 +1461,19 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                       {p.approval && <span title={`Approved on ${p.approval.approvedDate}`}>· 🔒</span>}
                     </div>
                   </div>
-                  <div className="sidebar-actions">
+                  <button type="button" className="sidebar-menu-toggle"
+                    aria-label={`Actions for ${p.title || 'brief'}`}
+                    aria-expanded={menuProjectId === p.id}
+                    onClick={(e) => { e.stopPropagation(); setMenuProjectId((prev) => prev === p.id ? null : p.id); }}>
+                    <span aria-hidden="true">•••</span>
+                  </button>
+                  {menuProjectId === p.id && <div className="sidebar-actions">
                     <button
                       type="button"
                       className="sidebar-act"
                       title="Rename client session"
                       aria-label={`Rename ${p.title || 'brief'}`}
-                      onClick={(e) => startRename(p, e)}
+                      onClick={(e) => { setMenuProjectId(null); startRename(p, e); }}
                     >
                       ✎ Rename
                     </button>
@@ -1447,11 +1482,11 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                       className="sidebar-del"
                       title={projects.length > 1 ? 'Delete client session' : 'Clear client history'}
                       aria-label={`Delete ${p.title || 'brief'}`}
-                      onClick={(e) => deleteBrief(p.id, e)}
+                      onClick={(e) => { setMenuProjectId(null); deleteBrief(p.id, e); }}
                     >
                       🗑 Delete
                     </button>
-                  </div>
+                  </div>}
                 </div>
               ))
             )}
@@ -1565,8 +1600,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
         <aside className="left">
           <section className="card">
             <div className="card-head">
-              <h2>Client request</h2>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="request-heading"><h2>Client request</h2>{hasMessage && <span className="pill">{analysis.projectType.label}</span>}</div>
+              <div className="analysis-mode-bar">
                 <button
                   type="button"
                   className={`chip ${engineMode === 'ai' ? 'active' : ''}`}
@@ -1598,7 +1633,6 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                 >
                   ⚙️ {localApiKey ? 'AI Key Saved' : 'AI Key'}
                 </button>
-                {hasMessage && <span className="pill">{analysis.projectType.label}</span>}
               </div>
             </div>
             {showKeyBox && (
@@ -1923,43 +1957,43 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
               )}
 
               {/* Workspace view tabs */}
-              <div className="workspace-tabs" role="tablist" aria-label="Brief workspace sections">
+              <div className="workspace-tabs" ref={tabsRef} role="tablist" aria-label="Brief workspace sections">
                 <div className="seg">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={rightTab === 'all'}
-                    className={rightTab === 'all' ? 'on' : ''}
-                    onClick={() => setRightTab('all')}
-                  >
-                    All
-                  </button>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={rightTab === 'brief'}
                     className={rightTab === 'brief' ? 'on' : ''}
-                    onClick={() => setRightTab('brief')}
+                    onClick={() => changeWorkspaceTab('brief')}
                   >
-                    1. Brief ({items.length})
+                    Brief ({items.length})
                   </button>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={rightTab === 'deliverables'}
                     className={rightTab === 'deliverables' ? 'on' : ''}
-                    onClick={() => setRightTab('deliverables')}
+                    onClick={() => changeWorkspaceTab('deliverables')}
                   >
-                    2. Checklist ({deliverables.confirmedDeliverables.length + (pq ? 1 : 0)}/{items.length + (pq ? 1 : 0)})
+                    Checklist ({deliverables.confirmedDeliverables.length + (pq ? 1 : 0)}/{items.length + (pq ? 1 : 0)})
                   </button>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={rightTab === 'client'}
                     className={rightTab === 'client' ? 'on' : ''}
-                    onClick={() => setRightTab('client')}
+                    onClick={() => changeWorkspaceTab('client')}
                   >
-                    3. Ask &amp; Reply ({questions.length})
+                    Ask &amp; Reply ({questions.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === 'all'}
+                    className={rightTab === 'all' ? 'on' : ''}
+                    onClick={() => changeWorkspaceTab('all')}
+                  >
+                    All
                   </button>
                 </div>
               </div>
@@ -1974,7 +2008,9 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                   title="Confirmed requirements"
                   count={groups.confirmed.length + (pq ? 1 : 0)}
                   hint="Only things the client actually wrote. Each one shows its evidence."
-                />
+                collapsed={Boolean(collapsedGroups.confirmed)} controls="requirements-confirmed" onToggle={() => toggleGroup('confirmed')}
+                  />
+                <div className="requirement-body" id="requirements-confirmed" hidden={Boolean(collapsedGroups.confirmed)}>
                 {pq && (
                   <div className="item item-confirmed item-static">
                     <div className="item-top">
@@ -1993,6 +2029,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                 {groups.confirmed.length === 0 && !pq && (
                   <p className="empty-line">Nothing is confirmed yet. The client’s message is too vague.</p>
                 )}
+                </div>
               </section>
 
               {/* Unclear */}
@@ -2004,10 +2041,13 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                     title="Unclear wording"
                     count={groups.unclear.length}
                     hint="The client said something, but it can mean different things."
+                  collapsed={Boolean(collapsedGroups.unclear)} controls="requirements-unclear" onToggle={() => toggleGroup('unclear')}
                   />
+                <div className="requirement-body" id="requirements-unclear" hidden={Boolean(collapsedGroups.unclear)}>
                   {groups.unclear.map((it) => (
                     <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
                   ))}
+                </div>
                 </section>
               )}
 
@@ -2020,10 +2060,13 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                     title="Missing decisions"
                     count={groups.missing.length}
                     hint="Not mentioned at all. Marked To be confirmed — never filled with a guess."
+                  collapsed={Boolean(collapsedGroups.missing)} controls="requirements-missing" onToggle={() => toggleGroup('missing')}
                   />
+                <div className="requirement-body" id="requirements-missing" hidden={Boolean(collapsedGroups.missing)}>
                   {groups.missing.map((it) => (
                     <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
                   ))}
+                </div>
                 </section>
               )}
                 </>
