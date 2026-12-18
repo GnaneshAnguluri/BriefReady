@@ -197,7 +197,7 @@ export default function ApprovalPage({
     : '';
 
   return (
-    <div className="client-shell">
+    <div className="client-shell approval-shell">
       <header className="topbar client-head" style={{ marginBottom: 14 }}>
         <div className="brand">
           <div className="brand-mark">BR</div>
@@ -215,7 +215,7 @@ export default function ApprovalPage({
             <button
               key={l.id}
               type="button"
-              className={lang === l.id ? 'on' : ''}
+              aria-pressed={lang === l.id} className={lang === l.id ? 'on' : ''}
               onClick={() => setLang(l.id)}
             >
               {l.label}
@@ -314,7 +314,7 @@ export default function ApprovalPage({
       {!lockedInfo ? (
         <button
           type="button"
-          className="btn btn-primary btn-block"
+          className="btn btn-primary btn-block client-submit"
           onClick={handleApprove}
         >
           ✓ {ui.approveBtn}
