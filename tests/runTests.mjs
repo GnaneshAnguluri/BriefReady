@@ -745,6 +745,10 @@ test('Client auth validation, storage key isolation, and offline session flow', 
     authMod.signOut();
     assert.equal(authMod.getCurrentSession(), null);
 
+    const guestSess = authMod.continueAsGuest();
+    assert.equal(guestSess.isGuest, true);
+    assert.equal(authMod.getCurrentSession(), null);
+
     await assert.rejects(
       () => authMod.signIn({ email: 'sanskriti@studio.com', password: 'wrong' }),
       /Incorrect email or password/

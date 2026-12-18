@@ -133,6 +133,10 @@ export function validateSignIn({ email = '', password = '' }) {
 export function getCurrentSession() {
   const sess = readJson(SESSION_KEY, null);
   if (!sess?.user?.id) return null;
+  if (sess.isGuest || sess.user.isGuest) {
+    signOut();
+    return null;
+  }
   if (sess.expiresAt && sess.expiresAt < Date.now()) {
     signOut();
     return null;
@@ -151,13 +155,14 @@ export function signOut() {
 }
 
 export function continueAsGuest() {
-  return saveSession({
+  // Guest sessions are intentionally ephemeral so reopening the app shows the login page.
+  signOut();
+  return {
     user: { id: 'guest', name: 'Guest Freelancer', email: '', isGuest: true },
     token: '',
     isGuest: true,
     signedInAt: Date.now(),
-    expiresAt: Date.now() + SESSION_TTL_MS,
-  });
+  };
 }
 
 export async function signUp({ name, email, password, confirmPassword }) {
