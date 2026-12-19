@@ -1500,7 +1500,11 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
         <aside className="client-sidebar" aria-label="Client briefs sidebar">
           <div className="sidebar-head">
             <div className="sidebar-head-row">
-              <span className="sidebar-title">Clients ({projects.length})</span>
+              <span className="sidebar-title">
+                {sidebarQuery.trim()
+                  ? `Clients (${filteredProjects.length}/${projects.length})`
+                  : `Clients (${projects.length})`}
+              </span>
               <button
                 type="button"
                 className="sidebar-close"

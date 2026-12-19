@@ -88,6 +88,61 @@ export function formatShortDate(ts = Date.now()) {
   });
 }
 
+const LABEL_MAP = {
+  'Project Type': { hi: 'प्रोजेक्ट प्रकार', hing: 'Project type' },
+  'Deadline': { hi: 'डेडलाइन', hing: 'Deadline' },
+  'Draft Due': { hi: 'पहला ड्राफ्ट', hing: 'Pehla draft' },
+  'Pages': { hi: 'पेज', hing: 'Pages' },
+  'Features': { hi: 'फीचर्स', hing: 'Features' },
+  'Content Owner': { hi: 'कंटेंट ज़िम्मेदारी', hing: 'Content owner' },
+  'Photos': { hi: 'फ़ोटो', hing: 'Photos' },
+  'Remaining Assets': { hi: 'बाकी कंटेंट/एसेट्स', hing: 'Baaki assets' },
+  'Budget': { hi: 'बजट', hing: 'Budget' },
+  'Definition of Done': { hi: 'काम पूरा होने की शर्त', hing: 'Done criteria' },
+  'Design / Style': { hi: 'डिज़ाइन / स्टाइल', hing: 'Design / Style' },
+  'Design Style': { hi: 'डिज़ाइन स्टाइल', hing: 'Design style' },
+  'Domain & Hosting': { hi: 'डोमेन और होस्टिंग', hing: 'Domain & Hosting' },
+  'Domain/Hosting': { hi: 'डोमेन / होस्टिंग', hing: 'Domain / Hosting' },
+  'Counts': { hi: 'संख्या / काउंट', hing: 'Counts' },
+  'Formats': { hi: 'फ़ाइल फ़ॉर्मेट', hing: 'File formats' },
+  'Key Sections': { hi: 'मुख्य सेक्शन', hing: 'Key sections' },
+  'Payment Methods': { hi: 'पेमेंट के तरीके', hing: 'Payment methods' },
+  'Login Method': { hi: 'लॉगिन तरीका', hing: 'Login method' },
+  'Budget Priority': { hi: 'बजट प्राथमिकता', hing: 'Budget priority' },
+};
+
+const CHECKLIST_PREFIX_MAP = [
+  ['Delivery timeline:', { hi: 'डिलीवरी समयसीमा:', hing: 'Delivery timeline:' }],
+  ['Agreed budget:', { hi: 'तय बजट:', hing: 'Agreed budget:' }],
+  ['Design direction:', { hi: 'डिज़ाइन दिशा:', hing: 'Design direction:' }],
+  ['Content responsibility:', { hi: 'कंटेंट ज़िम्मेदारी:', hing: 'Content responsibility:' }],
+  ['Domain/Hosting:', { hi: 'डोमेन/होस्टिंग:', hing: 'Domain/Hosting:' }],
+  ['Domain & Hosting:', { hi: 'डोमेन और होस्टिंग:', hing: 'Domain & Hosting:' }],
+  ['Pages:', { hi: 'पेज:', hing: 'Pages:' }],
+  ['Features:', { hi: 'फीचर्स:', hing: 'Features:' }],
+];
+
+function localizeFieldLabel(label, lang) {
+  if (lang === 'en') return label;
+  return LABEL_MAP[label]?.[lang] || label;
+}
+
+function localizeChecklistLine(line, lang) {
+  if (lang === 'en' || typeof line !== 'string') return line;
+  for (const [prefix, map] of CHECKLIST_PREFIX_MAP) {
+    if (line.startsWith(prefix) && map[lang]) {
+      return `${map[lang]}${line.slice(prefix.length)}`;
+    }
+  }
+  const colonIdx = line.indexOf(':');
+  if (colonIdx > 0) {
+    const key = line.slice(0, colonIdx).trim();
+    const loc = LABEL_MAP[key]?.[lang];
+    if (loc) return `${loc}:${line.slice(colonIdx + 1)}`;
+  }
+  return line;
+}
+
 async function deliverApprovalPayload(approveRid, payloadObj) {
   const serialized = JSON.stringify(payloadObj);
   const wire = { rid: approveRid, replyText: serialized, sentAt: Date.now() };
@@ -257,7 +312,7 @@ export default function ApprovalPage({
             {confirmedItems.map((it, idx) => (
               <li key={idx} className="ck-done">
                 <span className="ck-box">✓</span>
-                <span><strong>{it.label}:</strong> {it.value}</span>
+                <span><strong>{localizeFieldLabel(it.label, lang)}:</strong> {it.value}</span>
               </li>
             ))}
           </ul>
@@ -271,7 +326,7 @@ export default function ApprovalPage({
             {checklist.map((line, idx) => (
               <li key={idx} className="ck-done">
                 <span className="ck-box">✓</span>
-                <span>{line}</span>
+                <span>{localizeChecklistLine(line, lang)}</span>
               </li>
             ))}
           </ul>

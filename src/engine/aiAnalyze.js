@@ -37,7 +37,7 @@ Rules:
 - Vague terms (jaldi, asap, modern, simple, sasta, affordable, kuch features) MUST be "unclear".
 - Every "confirmed" or "unclear" quote MUST be an exact verbatim substring from the input message.
 - Never guess or invent missing details.
-- Include 1 to 2 short customQuestions tailored to the project's domain/features, skipping anything already confirmed, with concise en, hi, and hing strings.`;
+- Include 1 to 2 short customQuestions tailored to the project's domain/features, skipping anything already confirmed, with concise en, hi (pure Devanagari, no mixed Latin words), and hing (Latin script) strings.`;
 
 /**
  * Applies BriefReady's No-Invention Guardrail to raw AI JSON output.

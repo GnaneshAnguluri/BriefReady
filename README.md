@@ -123,6 +123,25 @@ Click **`⚙️ AI Key`** inside the **Client request** card and paste a Gemini 
 
 ---
 
+## Product Roadmap
+
+### Phase 1 — Near-Term Polish (1–2 Weeks)
+- **Unicode PDF export:** Bundle a lightweight Devanagari-compatible font subset so Hindi brief entries render natively inside `project-brief.pdf`.
+- **Full approval value localization:** Extend translation from field labels on `#approve=` to option values too for end-to-end Hindi/Hinglish sign-off sheets.
+- **Automated browser E2E suite:** Add Playwright smoke tests covering Login, Client Sidebar, `#form=`, auto-reply sync, `#approve=`, and PDF downloads on every PR.
+
+### Phase 2 — Next 30 Days (Freelancer Workflow Depth)
+- **Change-order price & timeline impact:** Let freelancers attach an estimated extra cost/days when logging a **Change after approval** and send it back for 1-tap client sign-off.
+- **Reusable project templates:** Save preferred question sets for repeat niches (e.g., Shopify stores, dental clinics, café sites, social media retainers).
+- **Direct WhatsApp Business & email delivery:** Send clarification links, reminders, and approved PDF receipts directly from the workspace.
+
+### Phase 3 — Long-Term Vision (Agency & SaaS Scale)
+- **Team & agency workspaces:** Role-based access, shared client directories, and full audit history across account managers and designers.
+- **Milestone & invoice handoff:** Turn an approved scope lock straight into milestone checklists, deposit payment links, and client-facing status portals.
+- **AI accuracy benchmark & analytics:** Track clarity-score lift, average approval turnaround time, and common scope-creep triggers per project category.
+
+---
+
 ## Troubleshooting
 - **Port 5173 already in use:** Vite will automatically pick the next free port (check the terminal URL), or run `npm run dev -- --port 3000`.
 - **Smart AI falls back to Fast Rules locally:** Create `.env.local` from `.env.example` and add `GEMINI_API_KEY=...`, then restart `npm run dev` (or paste your key inside **`⚙️ AI Key`**).

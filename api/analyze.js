@@ -55,7 +55,7 @@ Return ONLY valid JSON matching:
     }
   ]
 }
-Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed. Keep all en, hi (Devanagari Hindi), and hing (natural Roman Hinglish) strings concise.`;
+Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed. Keep all en, hi, and hing strings concise. Keep each hi string strictly in pure Devanagari script (no half-Latin mixed words), and keep en/hing strictly in Latin script.`;
 
 const GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
