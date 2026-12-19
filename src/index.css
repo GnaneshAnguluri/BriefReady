@@ -666,6 +666,21 @@ textarea:focus, input:focus { outline: none; border-color: var(--primary); box-s
   gap: 32px;
   align-items: center;
 }
+.auth-shell-simple {
+  max-width: 420px;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+.auth-brand-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.auth-brand-top h1 {
+  font-size: 22px;
+  font-weight: 800;
+}
 .auth-headline {
   font-size: 28px;
   font-weight: 800;
