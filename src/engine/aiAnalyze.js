@@ -238,11 +238,28 @@ export async function analyzeWithAI(originalText, { apiKey = '', timeoutMs = 105
         }
         if (res.ok) {
           const data = await res.json();
-          const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!rawJson) throw new Error('Empty AI response.');
-          aiData = JSON.parse(rawJson);
-          aiData.modelUsed = model;
-          break;
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const rawJson = parts
+            .filter((p) => p && !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join('')
+            .trim()
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '');
+          if (!rawJson) {
+            lastStatus = 502;
+            lastMsg = `Empty response from ${model}.`;
+            continue;
+          }
+          try {
+            aiData = JSON.parse(rawJson);
+            aiData.modelUsed = model;
+            break;
+          } catch {
+            lastStatus = 502;
+            lastMsg = `Invalid JSON returned by ${model}.`;
+            continue;
+          }
         }
         lastStatus = res.status;
         const errText = await res.text().catch(() => '');

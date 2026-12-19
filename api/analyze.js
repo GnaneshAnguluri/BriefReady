@@ -160,13 +160,28 @@ export default async function handler(req, res) {
 
       if (response.ok) {
         const data = await response.json();
-        const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!rawJson) {
-          return res.status(502).json({ error: 'Empty response from Gemini API.' });
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const rawText = parts
+          .filter((p) => p && !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('')
+          .trim()
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/i, '');
+        if (!rawText) {
+          lastStatus = 502;
+          lastMsg = `Empty response from ${model}.`;
+          continue;
         }
-        const parsed = JSON.parse(rawJson);
-        parsed.modelUsed = model;
-        return res.status(200).json(parsed);
+        try {
+          const parsed = JSON.parse(rawText);
+          parsed.modelUsed = model;
+          return res.status(200).json(parsed);
+        } catch {
+          lastStatus = 502;
+          lastMsg = `Invalid JSON returned by ${model}.`;
+          continue;
+        }
       }
 
       lastStatus = response.status;

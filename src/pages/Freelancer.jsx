@@ -628,6 +628,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     setFollowUpDetails([]);
     setExtraRequests([]);
     setQuestionEdits({});
+    setAddingKind(null);
+    setNewItemError('');
   }
 
   async function runSmartAnalyze(text, { forceAi = false } = {}) {
@@ -769,6 +771,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     setExtraDecisions(proj.extraDecisions || {});
     setApproval(proj.approval || null);
     setChangeRequestInput('');
+    setAddingKind(null);
+    setNewItemError('');
     setPhone(proj.phone ?? '');
     setLink('');
     setActiveId(null);
@@ -819,6 +823,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     setExtraDecisions({});
     setApproval(null);
     setChangeRequestInput('');
+    setAddingKind(null);
+    setNewItemError('');
     setLink('');
     setActiveId(null);
     setReplyNotice(null);
@@ -1253,6 +1259,8 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     deliverables,
     questions,
     risks,
+    extraDecisions,
+    approval,
   };
 
   function downloadMarkdown() {
@@ -1297,7 +1305,11 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
         ...deliverables.confirmedDeliverables.map((d) => ({ text: d.text, done: true })),
         ...deliverables.pendingItems.map((p) => ({ text: `${p.label} (To be confirmed)`, done: false })),
       ],
-      extraItems: deliverables.extraApprovals.map((e) => ({ id: e.id, text: e.text, decision: 'pending' })),
+      extraItems: deliverables.extraApprovals.map((e) => ({
+        id: e.id,
+        text: e.text,
+        decision: extraDecisions[e.id] || 'pending',
+      })),
       postApprovalChanges: [],
     });
     notify('Downloaded project-brief.pdf');
@@ -1307,9 +1319,12 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     if (!hasMessage) return '';
     return makeApprovalLink({
       projectTypeLabel: analysis.projectType.label,
-      confirmedItems: items
-        .filter((it) => it.status === 'confirmed' && it.value)
-        .map((it) => ({ label: it.label, value: it.value })),
+      confirmedItems: [
+        ...(pq ? [{ label: 'Project Type', value: analysis.projectType.label }] : []),
+        ...items
+          .filter((it) => it.status === 'confirmed' && it.value)
+          .map((it) => ({ label: it.label, value: it.value })),
+      ],
       checklist: [
         ...(pq ? [analysis.projectType.label] : []),
         ...deliverables.confirmedDeliverables.map((d) => d.text),
@@ -1323,7 +1338,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
 
   const approvalInviteMsg = useMemo(() => {
     if (!approvalUrl) return '';
-    return `Hi! Please review and tap Approve on our final project brief:\n${approvalUrl}`;
+    return `Hi! Please review and tap Approve on our final project brief:\n\n${approvalUrl}`;
   }, [approvalUrl]);
 
   const aiQuestionsList = useMemo(

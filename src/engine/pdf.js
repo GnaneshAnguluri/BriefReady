@@ -1,7 +1,9 @@
 // Minimal, zero-dependency PDF 1.4 generator for BriefReady approved & draft briefs.
 
 function sanitizePdfText(str) {
-  return String(str || '')
+  const original = String(str || '').trim();
+  if (!original) return '';
+  const cleaned = original
     .replace(/₹/g, 'Rs. ')
     .replace(/✓/g, '[OK] ')
     .replace(/✕/g, '[X] ')
@@ -13,6 +15,7 @@ function sanitizePdfText(str) {
     .replace(/[^\x20-\x7E]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  return cleaned || '[non-Latin text - view in app]';
 }
 
 function escapePdfLiteral(str) {
@@ -22,7 +25,17 @@ function escapePdfLiteral(str) {
 function wrapLine(text, maxChars = 84) {
   const clean = sanitizePdfText(text);
   if (!clean) return [''];
-  const words = clean.split(' ');
+  const rawWords = clean.split(' ');
+  const words = [];
+  for (const w of rawWords) {
+    if (w.length <= maxChars) {
+      words.push(w);
+    } else {
+      for (let i = 0; i < w.length; i += maxChars) {
+        words.push(w.slice(i, i + maxChars));
+      }
+    }
+  }
   const lines = [];
   let cur = '';
   for (const w of words) {
@@ -75,7 +88,7 @@ export function buildBriefPdfBytes({
     pushRow('- No confirmed requirements yet.', 'body');
   } else {
     for (const it of confirmedItems) {
-      pushRow(`[OK] ${it.label}: ${it.value}`, 'body');
+      pushRow(`[OK] ${sanitizePdfText(it.label)}: ${sanitizePdfText(it.value)}`, 'body');
     }
   }
   pushBlank();
@@ -86,7 +99,7 @@ export function buildBriefPdfBytes({
   } else {
     for (const d of checklist) {
       const prefix = d.done === false ? '[ ]' : '[OK]';
-      pushRow(`${prefix} ${d.text || d}`, 'body');
+      pushRow(`${prefix} ${sanitizePdfText(d.text || d)}`, 'body');
     }
   }
 
@@ -100,7 +113,7 @@ export function buildBriefPdfBytes({
           : ex.decision === 'rejected'
             ? 'Rejected by client'
             : 'Pending approval';
-      pushRow(`+ ${ex.text} (${statusLabel})`, 'body');
+      pushRow(`+ ${sanitizePdfText(ex.text)} (${statusLabel})`, 'body');
     }
   }
 
@@ -108,7 +121,7 @@ export function buildBriefPdfBytes({
     pushBlank();
     pushRow('4. Change After Approval (Added Separately)', 'heading');
     for (const ch of postApprovalChanges) {
-      pushRow(`* ${ch.text} (Change after approval - ${ch.dateLabel || ''})`, 'body');
+      pushRow(`* ${sanitizePdfText(ch.text)} (Change after approval - ${ch.dateLabel || ''})`, 'body');
     }
   }
 

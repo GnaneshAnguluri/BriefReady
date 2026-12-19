@@ -206,7 +206,7 @@ export function readLink(hashStr) {
             text: typeof textLoc === 'string' ? textLoc : textLoc.en,
             textMap: typeof textLoc === 'object' ? textLoc : null,
             options: optsLoc.map((opt) => (typeof opt === 'string' ? opt : opt.en)),
-            optionsMap: optsLoc.every((opt) => typeof opt === 'object') ? optsLoc : null,
+            optionsMap: optsLoc.length > 0 && optsLoc.every((opt) => typeof opt === 'object') ? optsLoc : null,
           };
         });
     }

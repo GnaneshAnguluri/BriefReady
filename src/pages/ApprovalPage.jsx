@@ -22,6 +22,8 @@ const UI_TEXT = {
     laterPlaceholder: 'e.g. Need a blog page too...',
     laterBtn: 'Send Change Request',
     laterSent: 'Sent as "Change after approval" — original locked brief stays unchanged.',
+    laterLocal: 'Saved locally as "Change after approval". Share on WhatsApp below if on another device.',
+    sendFailed: 'Delivery did not reach the server. Please use WhatsApp or Copy below as backup.',
     waBackup: 'Send Approval Receipt on WhatsApp',
     copyBtn: 'Copy Approval Summary',
     copied: 'Copied!',
@@ -45,6 +47,8 @@ const UI_TEXT = {
     laterPlaceholder: 'जैसे: ब्लॉग पेज भी चाहिए...',
     laterBtn: 'नई मांग भेजें',
     laterSent: '"Change after approval" के रूप में भेज दिया गया — पुराना ब्रीफ सुरक्षित है।',
+    laterLocal: 'इस ब्राउज़र में सेव हो गया। दूसरे डिवाइस पर हों तो नीचे WhatsApp करें।',
+    sendFailed: 'सर्वर तक नहीं पहुँच सका। कृपया नीचे WhatsApp या कॉपी का उपयोग करें।',
     waBackup: 'WhatsApp पर रसीद भेजें',
     copyBtn: 'सारांश कॉपी करें',
     copied: 'कॉपी हो गया!',
@@ -68,6 +72,8 @@ const UI_TEXT = {
     laterPlaceholder: 'jaise: blog page bhi chahiye...',
     laterBtn: 'Change Request Bhejein',
     laterSent: '"Change after approval" ke roop mein bhej diya gaya — locked brief same rahega.',
+    laterLocal: 'Is browser mein save ho gaya. Doosre device ke liye neeche WhatsApp karein.',
+    sendFailed: 'Server tak nahi pahunch paya. Please neeche WhatsApp ya Copy use karein.',
     waBackup: 'WhatsApp par receipt bhejein',
     copyBtn: 'Summary Copy Karein',
     copied: 'Copy ho gaya!',
@@ -132,6 +138,7 @@ export default function ApprovalPage({
   const [lockedInfo, setLockedInfo] = useState(null);
   const [deliveryStatus, setDeliveryStatus] = useState('idle');
   const [changeText, setChangeText] = useState('');
+  const [changeStatus, setChangeStatus] = useState('idle');
   const [sentChanges, setSentChanges] = useState([]);
   const [copied, setCopied] = useState(false);
 
@@ -177,10 +184,12 @@ export default function ApprovalPage({
     setSentChanges(nextChanges);
     setChangeText('');
     if (approveRid) {
-      await deliverApprovalPayload(approveRid, {
+      setChangeStatus('sending');
+      const st = await deliverApprovalPayload(approveRid, {
         ...lockedInfo,
         postApprovalChanges: nextChanges,
       });
+      setChangeStatus(st);
     }
   }
 
@@ -192,6 +201,7 @@ export default function ApprovalPage({
           (ex) =>
             `Extra (${ex.text}): ${extraDecisions[ex.id] || 'pending'}`
         ),
+        ...sentChanges.map((c) => `Change after approval (${c.dateLabel}): ${c.text}`),
         `[BR-APPROVE:${lockedInfo.approvedDate}]`,
       ].join('\n')
     : '';
@@ -234,6 +244,7 @@ export default function ApprovalPage({
           {deliveryStatus === 'sending' && <div className="small" style={{ fontWeight: 400, marginTop: 4 }}>{ui.sending}</div>}
           {deliveryStatus === 'relay' && <div className="small" style={{ fontWeight: 400, marginTop: 4 }}>✅ {ui.sentRelay}</div>}
           {deliveryStatus === 'local' && <div className="small" style={{ fontWeight: 400, marginTop: 4 }}>💾 {ui.sentLocal}</div>}
+          {deliveryStatus === 'failed' && <div className="small" style={{ fontWeight: 400, marginTop: 4 }}>⚠️ {ui.sendFailed}</div>}
         </div>
       )}
 
@@ -337,7 +348,13 @@ export default function ApprovalPage({
             </form>
             {sentChanges.length > 0 && (
               <div style={{ marginTop: 10, display: 'grid', gap: 6 }}>
-                <div className="small" style={{ color: 'var(--ok)', fontWeight: 600 }}>{ui.laterSent}</div>
+                <div className="small" style={{ color: changeStatus === 'failed' ? 'var(--bad)' : 'var(--ok)', fontWeight: 600 }}>
+                  {changeStatus === 'failed'
+                    ? ui.sendFailed
+                    : changeStatus === 'local'
+                      ? ui.laterLocal
+                      : ui.laterSent}
+                </div>
                 {sentChanges.map((c) => (
                   <div key={c.id} className="notice notice-warn" style={{ marginTop: 0 }}>
                     <strong>Change after approval:</strong> {c.text} ({c.dateLabel})

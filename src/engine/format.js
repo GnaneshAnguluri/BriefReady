@@ -18,6 +18,8 @@ export function formatBrief({
   deliverables,
   questions = [],
   risks = [],
+  extraDecisions = {},
+  approval = null,
   markdown = false,
 }) {
   const md = markdown;
@@ -27,6 +29,9 @@ export function formatBrief({
 
   L.push(md ? `# Project brief: ${projectType.label}` : `PROJECT BRIEF: ${projectType.label.toUpperCase()}`);
   L.push(`Clarity: ${score}% (${VERDICT[light] || light})`);
+  if (approval?.approvedDate) {
+    L.push(`Status: Approved on ${approval.approvedDate} (Locked Scope)`);
+  }
 
   // 1. Original request, quoted verbatim
   L.push('', H('Original request (quoted)'));
@@ -60,7 +65,7 @@ export function formatBrief({
   if (unclear.length) {
     L.push('', H('Unclear wording'));
     for (const it of unclear) {
-      L.push(`${bullet} ${it.label}: ${it.quote ? 'client wrote ' + q(it.quote) : 'Needs verification' }. ${UNCLEAR_HINTS[it.id] || ''}`.trim());
+      L.push(`${bullet} ${it.label}: ${it.quote ? 'client wrote ' + q(it.quote) : 'Needs verification' }. ${UNCLEAR_HINTS[it.id] || it.value || ''}`.trim());
     }
   }
 
@@ -93,7 +98,22 @@ export function formatBrief({
     L.push(`${open} ${p.label} (${tag})`);
   }
   for (const e of deliverables.extraApprovals) {
-    L.push(`${open} EXTRA REQUEST: ${e.text} (outside original scope, needs approval)`);
+    const dec = approval?.extraDecisions?.[e.id] || extraDecisions[e.id];
+    const tag =
+      dec === 'approved'
+        ? 'approved'
+        : dec === 'rejected'
+          ? 'rejected'
+          : 'outside original scope, needs approval';
+    const box = dec === 'approved' ? done : open;
+    L.push(`${box} EXTRA REQUEST: ${e.text} (${tag})`);
+  }
+
+  if (approval?.postApprovalChanges?.length > 0) {
+    L.push('', H('Change after approval'));
+    for (const ch of approval.postApprovalChanges) {
+      L.push(`${bullet} ${ch.text} (Change after approval${ch.dateLabel ? ` - ${ch.dateLabel}` : ''})`);
+    }
   }
 
   // 7. Questions for the client
