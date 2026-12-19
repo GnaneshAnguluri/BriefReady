@@ -1313,37 +1313,35 @@ textarea:hover, input[type='text']:hover, input[type='tel']:hover, input[type='p
 
 /* Focused workspace navigation and compact client interactions. */
 .sidebar-item {
-  grid-template-columns: minmax(0,1fr) 29px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 5px 7px;
+  gap: 8px;
   padding: 10px 8px;
 }
-.sidebar-item-main { grid-column: 1; }
-.sidebar-menu-toggle {
+.sidebar-item-main { grid-column: 1; min-width: 0; }
+.sidebar-actions {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  padding-top: 0;
+  border-top: none;
+}
+.sidebar-act, .sidebar-del {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
   display: grid;
   place-items: center;
-  width: 29px;
-  height: 30px;
-  border-radius: 7px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-3);
-  cursor: pointer;
-  letter-spacing: 1px;
+  flex: none;
   font-size: 13px;
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text-2);
 }
-.sidebar-menu-toggle:hover, .sidebar-menu-toggle[aria-expanded="true"] {
-  background: var(--primary-soft);
-  color: var(--primary);
-  border-color: #c9d5f6;
-}
-.sidebar-actions {
-  grid-column: 1 / -1;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-  gap: 4px;
-}
-.sidebar-act, .sidebar-del { flex: 1; min-height: 30px; border-color: var(--border); background: var(--surface); }
 .sidebar-item-title { line-height: 1.45; }
 .sidebar-item.on .sidebar-item-title { color: var(--text); }
 .sidebar-item.on { border-color: #aabdec; box-shadow: inset 3px 0 0 var(--primary); }

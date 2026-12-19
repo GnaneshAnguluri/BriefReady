@@ -403,7 +403,6 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
   const [changeRequestInput, setChangeRequestInput] = useState('');
 
   const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 920);
-  const [menuProjectId, setMenuProjectId] = useState(null);
   const [sidebarQuery, setSidebarQuery] = useState('');
   const [customTitle, setCustomTitle] = useState(() => initialProject?.customTitle || null);
   const [renamingId, setRenamingId] = useState(null);
@@ -1461,32 +1460,26 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                       {p.approval && <span title={`Approved on ${p.approval.approvedDate}`}>· 🔒</span>}
                     </div>
                   </div>
-                  <button type="button" className="sidebar-menu-toggle"
-                    aria-label={`Actions for ${p.title || 'brief'}`}
-                    aria-expanded={menuProjectId === p.id}
-                    onClick={(e) => { e.stopPropagation(); setMenuProjectId((prev) => prev === p.id ? null : p.id); }}>
-                    <span aria-hidden="true">•••</span>
-                  </button>
-                  {menuProjectId === p.id && <div className="sidebar-actions">
+                  <div className="sidebar-actions">
                     <button
                       type="button"
                       className="sidebar-act"
                       title="Rename client session"
                       aria-label={`Rename ${p.title || 'brief'}`}
-                      onClick={(e) => { setMenuProjectId(null); startRename(p, e); }}
+                      onClick={(e) => startRename(p, e)}
                     >
-                      ✎ Rename
+                      <span aria-hidden="true">✎</span>
                     </button>
                     <button
                       type="button"
                       className="sidebar-del"
                       title={projects.length > 1 ? 'Delete client session' : 'Clear client history'}
                       aria-label={`Delete ${p.title || 'brief'}`}
-                      onClick={(e) => { setMenuProjectId(null); deleteBrief(p.id, e); }}
+                      onClick={(e) => deleteBrief(p.id, e)}
                     >
-                      🗑 Delete
+                      <span aria-hidden="true">🗑</span>
                     </button>
-                  </div>}
+                  </div>
                 </div>
               ))
             )}
