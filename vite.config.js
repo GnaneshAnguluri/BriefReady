@@ -1,5 +1,6 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import analyzeHandler from './api/analyze.js';
 import replyHandler from './api/reply.js';
 import authHandler from './api/auth.js';
 import briefsHandler from './api/briefs.js';
@@ -39,6 +40,7 @@ function localApiRelayPlugin() {
   return {
     name: 'local-api-relay',
     configureServer(server) {
+      mountApiMiddleware(server.middlewares, '/api/analyze', analyzeHandler);
       mountApiMiddleware(server.middlewares, '/api/reply', replyHandler);
       mountApiMiddleware(server.middlewares, '/api/auth', authHandler);
       mountApiMiddleware(server.middlewares, '/api/briefs', briefsHandler);
@@ -46,6 +48,21 @@ function localApiRelayPlugin() {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), localApiRelayPlugin()],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  for (const key of [
+    'GEMINI_API_KEY',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'AUTH_SECRET',
+  ]) {
+    if (!process.env[key] && env[key]) {
+      process.env[key] = env[key];
+    }
+  }
+  return {
+    plugins: [react(), localApiRelayPlugin()],
+  };
 });

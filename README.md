@@ -32,7 +32,7 @@ npm run preview   # Serves the production build locally
 ```
 
 ### What works locally with ZERO setup (no API key or database required)
-`vite.config.js` automatically mounts local middleware for `/api/auth`, `/api/briefs`, and `/api/reply`, so all of the following work out of the box on `npm run dev`:
+`vite.config.js` automatically loads `.env.local` (if present) and mounts all four API routes (`/api/analyze`, `/api/auth`, `/api/briefs`, and `/api/reply`) during `npm run dev` — **no Vercel CLI required**:
 - **Sign In / Sign Up** + ephemeral **Continue as Guest** (reopening the app always shows Login after Guest).
 - **Client Sidebar** (auto-opens on desktop, search, `+ New client brief`, inline `✎` rename, `🗑` delete/clear).
 - **Fast Rules Engine** (100% offline extraction, quote highlighting, risk flags, clarity score).
@@ -43,12 +43,27 @@ npm run preview   # Serves the production build locally
 - **Client Approval (`#approve=...`), Dated Scope Lock, Final Approval List, `Change after approval` log**, and **PDF / Markdown export** (`Download PDF`, `Download .md`, `Copy brief`, `Copy client scope`).
 
 ### Optional: Enable Smart AI (Gemini) locally
-1. In the app, click **`⚙️ AI Key`** inside the **Client request** card and paste a Gemini API key from Google AI Studio (stored only in your browser's `localStorage` — never committed to git).
-2. Or, if you want to run all Vercel serverless functions including `/api/analyze` locally, install/use the Vercel CLI:
-   ```bash
-   GEMINI_API_KEY=your_key npx vercel dev
-   ```
-> **Note:** On plain `npm run dev` without a local key in `⚙️ AI Key`, clicking Smart AI automatically falls back to offline **Fast Rules** mode and displays a clear notice explaining why.
+Choose either option — you do **not** need Vercel CLI:
+
+**Option A — `.env.local` (recommended for testing `/api/analyze`):**
+```bash
+# macOS / Linux
+cp .env.example .env.local
+
+# Windows PowerShell
+Copy-Item .env.example .env.local
+```
+Open `.env.local`, paste your key into `GEMINI_API_KEY=your_key` (get a free key from Google AI Studio), and restart `npm run dev`. `.env.local` is gitignored so it will never be committed.
+
+**Option B — In-app BYOK key:**
+Click **`⚙️ AI Key`** inside the **Client request** card and paste a Gemini API key (stored only in your browser's `localStorage`).
+
+> **Note:** Without a Gemini key, Smart AI automatically falls back to offline **Fast Rules** mode and shows a clear notice explaining why.
+
+### Optional: Verify the setup in one glance
+1. Open **http://localhost:5173** → you should see the clean **Sign In / Sign Up** page.
+2. Click **Continue as Guest** → workspace opens with the **Client Sidebar** expanded.
+3. Click **Bakery order** → Smart AI runs if `GEMINI_API_KEY` is configured, or auto-switches to **Fast Rules** cleanly if not.
 
 ---
 
@@ -103,14 +118,14 @@ npm run preview   # Serves the production build locally
 │   └── index.css        # Full responsive desktop & mobile styles
 ├── tests/
 │   └── runTests.mjs     # 41 automated test suites (Node built-in assert runner)
-└── vite.config.js       # Dev server + local /api/reply, /api/auth, /api/briefs middleware
+└── vite.config.js       # Dev server + loads .env.local + mounts all 4 /api/* endpoints
 ```
 
 ---
 
 ## Troubleshooting
 - **Port 5173 already in use:** Vite will automatically pick the next free port (check the terminal URL), or run `npm run dev -- --port 3000`.
-- **Smart AI falls back to Fast Rules locally:** Plain `npm run dev` does not mount `/api/analyze`; add your Gemini key in **`⚙️ AI Key`** or run via `npx vercel dev`.
+- **Smart AI falls back to Fast Rules locally:** Create `.env.local` from `.env.example` and add `GEMINI_API_KEY=...`, then restart `npm run dev` (or paste your key inside **`⚙️ AI Key`**).
 - **Cross-device replies/logins don't sync across browsers on Vercel:** Connect **Upstash Redis** in Vercel **Storage** so `/api/reply`, `/api/auth`, and `/api/briefs` move from `"memory"` mode to persistent Redis storage, then redeploy.
 
 ## External Services & Privacy Disclosure
