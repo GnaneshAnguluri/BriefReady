@@ -177,9 +177,9 @@ export async function analyzeWithAI(originalText, { apiKey = '', timeoutMs = 105
     let aiData;
     if (apiKey && apiKey.trim()) {
       const models = [
-        'gemini-4-hydrogen',
         'gemini-3.5-flash-lite',
         'gemini-3.5-flash',
+        'gemini-4-hydrogen',
         'gemini-3.6-flash',
         'gemini-3.7-flash',
         'gemini-flash-latest',
@@ -188,14 +188,14 @@ export async function analyzeWithAI(originalText, { apiKey = '', timeoutMs = 105
       let lastMsg = 'Check your API key.';
       let triedDiscovery = false;
 
-      const sendReq = async (model, thinkingBudget = model === 'gemini-4-hydrogen' ? 512 : /lite|flash-latest/i.test(model) ? null : 0) => {
+      const sendReq = async (model, thinkingBudget = model === 'gemini-4-hydrogen' ? 256 : /lite|flash-latest/i.test(model) ? null : 0) => {
         const generationConfig = {
           temperature: 0.1,
           responseMimeType: 'application/json',
         };
         if (thinkingBudget !== null) generationConfig.thinkingConfig = { thinkingBudget };
         const perCall = new AbortController();
-        const perTimer = setTimeout(() => perCall.abort(), model === 'gemini-4-hydrogen' ? 8500 : 5000);
+        const perTimer = setTimeout(() => perCall.abort(), model === 'gemini-3.5-flash-lite' ? 5500 : 4500);
         const onOuterAbort = () => perCall.abort();
         controller.signal.addEventListener('abort', onOuterAbort, { once: true });
         try {

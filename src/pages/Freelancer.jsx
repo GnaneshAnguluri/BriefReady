@@ -2699,7 +2699,7 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
 
       <footer className="foot small muted">
         {engineMode === 'ai'
-          ? 'Smart AI mode uses Google Gemini (gemini-4-hydrogen with Flash fallback) via /api/analyze and automatically switches to offline Fast Rules if slow (>10s) or unavailable; form replies sync automatically via /api/reply.'
+          ? 'Smart AI mode uses Google Gemini (gemini-3.5-flash-lite with Flash/Hydrogen fallback) via /api/analyze and automatically switches to offline Fast Rules if slow (>10s) or unavailable; form replies sync automatically via /api/reply.'
           : 'Fast Rules mode runs 100% locally in your browser with zero external AI calls; form replies can sync automatically via /api/reply or work manually offline.'}
       </footer>
 

@@ -58,9 +58,9 @@ Return ONLY valid JSON matching:
 Include 1 to 2 short, practical customQuestions tailored to the client's specific domain/features (e.g. for a bakery: delivery radius or custom cake orders), avoiding anything already confirmed. Keep all en, hi (Devanagari Hindi), and hing (natural Roman Hinglish) strings concise.`;
 
 const GEMINI_MODELS = [
-  'gemini-4-hydrogen',
   'gemini-3.5-flash-lite',
   'gemini-3.5-flash',
+  'gemini-4-hydrogen',
   'gemini-3.6-flash',
   'gemini-3.7-flash',
   'gemini-flash-latest',
@@ -111,7 +111,7 @@ export default async function handler(req, res) {
     let lastStatus = 502;
     let lastMsg = 'Gemini API request failed.';
 
-    const callModel = async (model, thinkingBudget = model === 'gemini-4-hydrogen' ? 512 : /lite|flash-latest/i.test(model) ? null : 0) => {
+    const callModel = async (model, thinkingBudget = model === 'gemini-4-hydrogen' ? 256 : /lite|flash-latest/i.test(model) ? null : 0) => {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey.trim()
       )}`;
@@ -123,7 +123,7 @@ export default async function handler(req, res) {
         generationConfig.thinkingConfig = { thinkingBudget };
       }
       const perCallController = new AbortController();
-      const timeoutMs = model === 'gemini-4-hydrogen' ? 8500 : 5000;
+      const timeoutMs = model === 'gemini-3.5-flash-lite' ? 5500 : 4500;
       const timer = setTimeout(() => perCallController.abort(), timeoutMs);
       try {
         return await fetch(endpoint, {
