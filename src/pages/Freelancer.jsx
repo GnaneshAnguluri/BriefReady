@@ -200,7 +200,7 @@ function HighlightedMessage({ text, items, projectQuote, activeId, onPick }) {
 /* Brief item card                                                     */
 /* ------------------------------------------------------------------ */
 
-function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, originalText }) {
+function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, onDeleteCustom, originalText }) {
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [phrase, setPhrase] = useState('');
   const [error, setError] = useState('');
@@ -241,7 +241,13 @@ function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, original
 
       {item.bucket === 'unclear' && item.status !== 'confirmed' && (
         <p className="item-note">
-          Client wrote <q className="q-chip q-unclear">{quotes[0]}</q>. {UNCLEAR_HINTS[item.id]}
+          {quotes[0] ? (
+            <>
+              Client wrote <q className="q-chip q-unclear">{quotes[0]}</q>. {UNCLEAR_HINTS[item.id] || item.value}
+            </>
+          ) : (
+            UNCLEAR_HINTS[item.id] || item.value || 'Clarification needed from the client.'
+          )}
         </p>
       )}
       {item.bucket === 'missing' && item.status !== 'confirmed' && (
@@ -286,6 +292,16 @@ function BriefCard({ item, active, onSelect, onEdit, onReset, onVerify, original
         {item.status !== 'confirmed' && (
           <button type="button" className="link-btn" onClick={() => setVerifyOpen((v) => !v)}>
             {verifyOpen ? 'Cancel' : 'The client did say this →'}
+          </button>
+        )}
+        {item.isCustom && onDeleteCustom && (
+          <button
+            type="button"
+            className="link-btn"
+            style={{ color: 'var(--bad)' }}
+            onClick={() => onDeleteCustom(item.id)}
+          >
+            Delete
           </button>
         )}
       </div>
@@ -407,6 +423,11 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
   const [customTitle, setCustomTitle] = useState(() => initialProject?.customTitle || null);
   const [renamingId, setRenamingId] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [addingKind, setAddingKind] = useState(null);
+  const [newItemLabel, setNewItemLabel] = useState('');
+  const [newItemValue, setNewItemValue] = useState('');
+  const [newItemQuote, setNewItemQuote] = useState('');
+  const [newItemError, setNewItemError] = useState('');
   const [cloudSyncMode, setCloudSyncMode] = useState('local');
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
@@ -1361,11 +1382,88 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
     }
   }
 
+  function openAddItem(kind) {
+    setAddingKind(kind);
+    setNewItemLabel('');
+    setNewItemValue('');
+    setNewItemQuote('');
+    setNewItemError('');
+  }
+
+  function submitNewItem(e, forceAssumption = false) {
+    if (e?.preventDefault) e.preventDefault();
+    const label = newItemLabel.trim();
+    const value = newItemValue.trim();
+    const quote = newItemQuote.trim();
+    if (!label || !value) {
+      setNewItemError('Enter both a topic label and the item detail.');
+      return;
+    }
+
+    const id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+    if (addingKind === 'confirmed') {
+      if (!forceAssumption) {
+        if (!quote || !quoteExists(analysis.originalText, quote)) {
+          setNewItemError(
+            'Quote-Lock: paste exact words from the client request to confirm, or click "Add as Assumption".'
+          );
+          return;
+        }
+      }
+      const entry = {
+        id,
+        label,
+        weight: 0,
+        value,
+        originalValue: value,
+        status: forceAssumption ? 'assumption' : 'confirmed',
+        bucket: 'confirmed',
+        originalStatus: forceAssumption ? 'assumption' : 'confirmed',
+        source: forceAssumption ? 'unresolved' : 'original',
+        quote: forceAssumption ? null : quote,
+        quotes: forceAssumption ? [] : [quote],
+        isCustom: true,
+      };
+      setItems((prev) => [...prev, entry]);
+      setAddingKind(null);
+      setNewItemError('');
+      notify(forceAssumption ? `Added assumption: ${label}` : `Added confirmed item: ${label}`);
+      return;
+    }
+
+    const validQuote = quote && quoteExists(analysis.originalText, quote) ? quote : null;
+    const entry = {
+      id,
+      label,
+      weight: 0,
+      value,
+      originalValue: value,
+      status: 'unclear',
+      bucket: 'unclear',
+      originalStatus: 'unclear',
+      source: validQuote ? 'original' : 'unresolved',
+      quote: validQuote,
+      quotes: validQuote ? [validQuote] : [],
+      isCustom: true,
+    };
+    setItems((prev) => [...prev, entry]);
+    setAddingKind(null);
+    setNewItemError('');
+    notify(`Added unclear item: ${label}`);
+  }
+
+  function removeCustomItem(id) {
+    setItems((prev) => prev.filter((it) => it.id !== id));
+    notify('Custom item removed');
+  }
+
   const sharedCardProps = {
     onSelect: setActiveId,
     onEdit: editItem,
     onReset: resetItem,
     onVerify: verifyQuote,
+    onDeleteCustom: removeCustomItem,
     originalText: analysis.originalText,
   };
 
@@ -2022,27 +2120,149 @@ export default function Freelancer({ user = null, sessionToken = '', onSignOut =
                 {groups.confirmed.length === 0 && !pq && (
                   <p className="empty-line">Nothing is confirmed yet. The client’s message is too vague.</p>
                 )}
+                {addingKind === 'confirmed' ? (
+                  <form
+                    onSubmit={(e) => submitNewItem(e, false)}
+                    style={{
+                      marginTop: 10,
+                      padding: 12,
+                      borderRadius: 10,
+                      border: '1px solid var(--border-strong)',
+                      background: 'var(--surface-2)',
+                      display: 'grid',
+                      gap: 8,
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={newItemLabel}
+                      onChange={(e) => setNewItemLabel(e.target.value)}
+                      placeholder="Label (e.g. Pages, Extra Feature)"
+                      autoFocus
+                    />
+                    <input
+                      type="text"
+                      value={newItemValue}
+                      onChange={(e) => setNewItemValue(e.target.value)}
+                      placeholder="Confirmed detail (e.g. 5 pages with contact form)"
+                    />
+                    <input
+                      type="text"
+                      value={newItemQuote}
+                      onChange={(e) => setNewItemQuote(e.target.value)}
+                      placeholder="Exact quote from client message (for Quote-Lock)"
+                    />
+                    {newItemError && (
+                      <div className="small" style={{ color: 'var(--bad)' }}>
+                        {newItemError}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button type="submit" className="btn btn-primary btn-sm">
+                        Add confirmed
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => submitNewItem(null, true)}
+                      >
+                        Add as Assumption
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddingKind(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    style={{ marginTop: 10, fontWeight: 600 }}
+                    onClick={() => openAddItem('confirmed')}
+                  >
+                    + Add confirmed item
+                  </button>
+                )}
                 </div>
               </section>
 
               {/* Unclear */}
-              {groups.unclear.length > 0 && (
-                <section className="card">
-                  <SectionHead
-                    tone="unclear"
-                    icon="?"
-                    title="Unclear wording"
-                    count={groups.unclear.length}
-                    hint="The client said something, but it can mean different things."
-                  collapsed={Boolean(collapsedGroups.unclear)} controls="requirements-unclear" onToggle={() => toggleGroup('unclear')}
-                  />
+              <section className="card">
+                <SectionHead
+                  tone="unclear"
+                  icon="?"
+                  title="Unclear wording"
+                  count={groups.unclear.length}
+                  hint="The client said something, but it can mean different things."
+                  collapsed={Boolean(collapsedGroups.unclear)}
+                  controls="requirements-unclear"
+                  onToggle={() => toggleGroup('unclear')}
+                />
                 <div className="requirement-body" id="requirements-unclear" hidden={Boolean(collapsedGroups.unclear)}>
                   {groups.unclear.map((it) => (
                     <BriefCard key={it.id} item={it} active={activeId === it.id} {...sharedCardProps} />
                   ))}
+                  {groups.unclear.length === 0 && (
+                    <p className="empty-line">No unclear wording flagged yet.</p>
+                  )}
+                  {addingKind === 'unclear' ? (
+                    <form
+                      onSubmit={(e) => submitNewItem(e, false)}
+                      style={{
+                        marginTop: 10,
+                        padding: 12,
+                        borderRadius: 10,
+                        border: '1px solid var(--border-strong)',
+                        background: 'var(--surface-2)',
+                        display: 'grid',
+                        gap: 8,
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={newItemLabel}
+                        onChange={(e) => setNewItemLabel(e.target.value)}
+                        placeholder="Label (e.g. Style, Timeline)"
+                        autoFocus
+                      />
+                      <input
+                        type="text"
+                        value={newItemValue}
+                        onChange={(e) => setNewItemValue(e.target.value)}
+                        placeholder="Why is it unclear? (e.g. No concrete color style given)"
+                      />
+                      <input
+                        type="text"
+                        value={newItemQuote}
+                        onChange={(e) => setNewItemQuote(e.target.value)}
+                        placeholder="Optional exact quote from client message"
+                      />
+                      {newItemError && (
+                        <div className="small" style={{ color: 'var(--bad)' }}>
+                          {newItemError}
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button type="submit" className="btn btn-primary btn-sm">
+                          Add unclear
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddingKind(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      className="link-btn"
+                      style={{ marginTop: 10, fontWeight: 600 }}
+                      onClick={() => openAddItem('unclear')}
+                    >
+                      + Add unclear item
+                    </button>
+                  )}
                 </div>
-                </section>
-              )}
+              </section>
 
               {/* Missing */}
               {groups.missing.length > 0 && (
